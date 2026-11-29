@@ -25,7 +25,7 @@ def _module(name):
 def execute(params, context):
     started = time.perf_counter()
     api_id = context.extras['_api_id']
-    version = ('2.2.0' if api_id == 'maya.xgen.export' else
+    version = context.extras.get('_api_version') or ('2.2.0' if api_id == 'maya.xgen.export' else
                '2.0.0' if api_id.rsplit('.', 1)[-1] in ('record', 'inspect', 'rebuild') else '1.0.0')
     try:
         operation = api_id.rsplit('.', 1)[-1]

@@ -1,0 +1,74 @@
+api_id: maya.scene.geometry.fit_chain_evidence
+version: 1.0.0
+name: Fit chain geometric evidence
+executor: maya
+capability: scene.geometry
+operation: fit_chain_evidence
+stages:
+- modeling
+- rigging
+targets:
+- mesh
+- joint
+access: read
+effects:
+  scene_read: Reads evaluated polygon meshes and explicit Fit joint positions.
+  file_write: Can write two orthographic mesh projections per chain into the managed
+    run directory.
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+modes:
+- inspect
+inputs:
+  chains:
+    type: array
+    required: true
+    description: 1..16 objects {id, mesh, joints, outward, radius, fractions?}; exact
+      long DAG paths, 2..16 ordered joints, finite outward world XYZ and positive
+      search radius in world units. Section fractions apply per segment and default
+      to [0.5]. At most 64 section samples per call.
+  write_views:
+    type: boolean
+    default: true
+    description: Write an SVG with dorsal and side orthographic projections for each
+      chain.
+preconditions:
+- The explicitly named mesh and joints must exist in the chosen Maya scene.
+idempotent: true
+outputs:
+  items: Per-chain orthographic frames, per-segment cross-section center candidates
+    and outward face normals, or an explicit unresolved reason.
+  count: Number of chains processed.
+statuses:
+- SUCCESS
+- PARTIAL
+- ERROR
+errors:
+  MAYA_FIT_CHAIN_EVIDENCE_FAILED: Invalid chain input, scene geometry or output location.
+recovery:
+- Verify exact paths, chain order, outward direction and crop radius. Unresolved sections
+  need a narrower local sample or visual review.
+help:
+  summary: Sample evaluated geometry around explicit ordered Fit chains in one read-only
+    call.
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: Compare localized topology and section centers while fitting hand, foot
+    or other named chains.
+  safety: Does not move joints, switch cameras or alter the scene. A cross-section
+    center is geometric evidence, not an anatomical joint.
+tests:
+  contract: Manifest loads and exports via tools/build_catalogs.py.
+  smoke: Maya 2025.3 exact Fit chains, mixed resolved and unresolved sections, no
+    scene changes.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tools/build_catalogs.py
+handler: cgi_pipeline.capabilities.maya.fit_chain_evidence:fit_chain_evidence

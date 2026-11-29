@@ -156,7 +156,11 @@ window.createWorkflowPresets = function ({ getEditor, log, submitted }) {
             if (payload.asset_name && inputContract.asset_name) extra.asset_name = payload.asset_name;
             running = true; setEnabled();
             const result = await post('/api/workflows/execute', payload);
-            if (!result.dispatched) throw new Error(result.error || result.status || '提交失败');
+            if (result.dispatched === null && result.task_id) {
+                log('warning', '工作流派发结果待确认，正在按原作业查回。');
+            } else if (!result.dispatched) {
+                throw new Error(result.error || result.status || '提交失败');
+            }
             submitted(result, plan.steps.map((step, index) => ({ ...step, _dfId: nodeIds[index] })), payload);
         } catch (error) { running = false; setEnabled(); log('error', error.message); }
     }

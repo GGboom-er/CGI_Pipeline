@@ -5,6 +5,7 @@ import json
 import os
 import time
 import uuid
+from contextlib import ExitStack
 from functools import wraps
 from pathlib import Path
 
@@ -57,7 +58,8 @@ def _paths(payload, *, lookup=True):
                             ('workspace_report_path', run_dir / 'REPORT.md')):
         if field in payload and Path(payload[field]).resolve() != expected.resolve():
             raise RuntimePoolError('RUNTIME_OPERATION_INVALID', 'Operation report does not belong to this workspace and task.')
-    paths = (selected['state'], selected['result'], run_dir / '.info' / 'execution.lock')
+    execution_lock = selected['state'].with_name(selected['state'].stem + '_execution.lock')
+    paths = (selected['state'], selected['result'], execution_lock)
     if operation.is_symlink() or any(path.is_symlink() for path in paths):
         raise RuntimePoolError('RUNTIME_OPERATION_INVALID', 'Execution metadata cannot be a file link.')
     with workspace._lock(run_dir):
@@ -266,7 +268,19 @@ def runtime_operation_guard(function, *, audit_path):
                 return relocated
         except (ApiContractError, OSError, ValueError, KeyError) as exc:
             return _failure(payload, exc, unknown=True)
+        def verify_delivery():
+            request = getattr(self, 'request', None)
+            queued = getattr(request, 'delivery_info', None) and not getattr(request, 'is_eager', False)
+            if payload.get('runtime_version') or queued:
+                from cgi_pipeline.core.runtime_version import check_delivery
+                check_delivery(payload)
         if 'runtime' not in payload or payload['runtime'] is None:
+            try:
+                verify_delivery()
+            except RuntimePoolError as exc:
+                result = _failure(payload, exc)
+                _publish(payload, result, audit_path, workspace_valid=bool(payload.get('run_dir')))
+                return result
             return function(self, payload)
         if payload.get('_workspace_subchain'):
             try:
@@ -289,7 +303,7 @@ def runtime_operation_guard(function, *, audit_path):
                 result, cleanup = _settle_preflight_failure(payload, exc, audit_path)
                 return result
             # Never hold workspace.lock while awaiting an operation or executing DCC code.
-            with FileLock(str(execution_lock), timeout=-1):
+            with FileLock(str(execution_lock), timeout=-1), ExitStack() as resources:
                 saved = _cached(run_dir, result_path, payload['task_id'])
                 if saved is not None:
                     _validate_cached_identity(payload, saved)
@@ -299,6 +313,9 @@ def runtime_operation_guard(function, *, audit_path):
                 try:
                     pool, lease = _runtime(payload)
                     cleanup = True
+                    resources.enter_context(_scene_lock(pool, lease))
+                    pool, lease = _runtime(payload)
+                    verify_delivery()
                     _check_previous(run_dir, state_path)
                     _claim(run_dir, state_path, lease)
                     pool.set_busy(lease, payload['task_id'])
@@ -335,3 +352,17 @@ def runtime_operation_guard(function, *, audit_path):
             if cleanup:
                 _release_claim(pool, lease, payload, run_dir, state_path, busy=busy)
     return wrapped
+
+
+def _scene_lock(pool, lease):
+    """Serialize one verified runtime, independently of its workspace peers."""
+    row = pool.validate(lease)
+    root = Path(row['root'])
+    expected = pool.root / row['runtime_id']
+    if root != expected or root.is_symlink():
+        raise RuntimePoolError('RUNTIME_OPERATION_INVALID', 'Runtime execution root cannot redirect.')
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / 'execution.lock'
+    if path.is_symlink():
+        raise RuntimePoolError('RUNTIME_OPERATION_INVALID', 'Runtime execution lock cannot redirect.')
+    return FileLock(str(path), timeout=-1)

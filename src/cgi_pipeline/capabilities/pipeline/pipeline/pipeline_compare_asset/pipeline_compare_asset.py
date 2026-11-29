@@ -7,7 +7,6 @@
 
 import os
 import time
-import json
 
 from cgi_pipeline.core.receipt import make_receipt
 from cgi_pipeline.core.asset_info_schema import compare
@@ -17,9 +16,8 @@ from cgi_pipeline.core.compare_result_io import (
     format_compare_summary,
     generate_report,
     load_info_from_path,
-    resolve_compare_result_path,
+    compare_document,
     summarize_compare_outcomes,
-    write_compare_result,
 )
 
 
@@ -60,15 +58,6 @@ def execute(payload: dict) -> dict:
             return make_receipt('pipeline_compare_asset', 'ERROR', t0,
                                 error=f'文件不存在: {path}')
 
-    output_path = resolve_compare_result_path(payload, params, input_a, input_b)
-    if not output_path:
-        return make_receipt(
-            'pipeline_compare_asset',
-            'ERROR',
-            t0,
-            error='无法确定输出路径: output_path 为空，且无法从任务沙盒推导 .info 目录',
-        )
-
     # 自动推断标签
     if not label_a:
         label_a = auto_label(input_a)
@@ -105,19 +94,7 @@ def execute(payload: dict) -> dict:
 
     sub_steps.append({'name': '生成报告', 'elapsed_sec': round(time.time() - t_rpt, 3)})
 
-    # ── 落标准 compare_result，供独立对比审计/报告使用 ──
-    t_out = time.time()
-    try:
-        output_path = write_compare_result(
-            output_path, report, input_a, input_b, label_a, label_b
-        )
-        with open(output_path, 'r', encoding='utf-8') as fp:
-            compare_result_payload = json.load(fp)
-    except Exception as e:
-        return make_receipt('pipeline_compare_asset', 'ERROR', t0,
-                            error=f'写入 compare_result 失败: {e}')
-    sub_steps.append({'name': '写入 compare_result', 'elapsed_sec': round(time.time() - t_out, 3)})
-
+    compare_result_payload = compare_document(report, input_a, input_b, label_a, label_b)
     counts = summarize_compare_outcomes(report)
     status_msg = format_compare_summary(report)
 
@@ -128,12 +105,10 @@ def execute(payload: dict) -> dict:
         input={
             'input_source': input_a,
             'input_target': input_b,
-            'output_path': output_path,
             'label_source': label_a,
             'label_target': label_b,
         },
         output={
-            'output_path': output_path,
             'matched_total': counts['paired'],
             'matched_same': counts['matched_same'],
             'matched_different': counts['matched_different'],

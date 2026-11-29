@@ -1,0 +1,76 @@
+api_id: pipeline.workspace.stage_scene
+version: 1.2.0
+name: stage_workspace_scene
+executor: pipeline
+capability: workspace
+operation: stage
+stages:
+- pipeline
+targets:
+- scene_file
+access: write
+effects:
+  file_read: Reads the requested native scene as a source input.
+  file_write: Places a verified copy in the bound workspace and records source provenance. Opt-in Maya ASCII OCIO preparation may create a separate openable copy.
+execution_modes:
+- background
+surfaces:
+- service
+modes:
+- apply
+inputs:
+  source_path:
+    type: string
+    required: true
+    description: 要复制进本次任务沙盒的 .blend、.ma 或 .mb 绝对路径。
+  asset_type:
+    type: string
+    default: ''
+    choices: ['', chr, prp]
+    description: 首次绑定 ysj/rig_update 工作区时填写已解析的 chr 或 prp。已绑定任务可省略。
+  prepare_maya_ocio:
+    type: boolean
+    default: false
+    description: 为客供 Maya ASCII 检查 OCIO；已核的失效路径按项目配置派生开场副本，未知异常在 Maya 打开前返回。
+preconditions:
+- 必须绑定 CGI 项目工作区。
+- 使用正式输入或已核实的场景文件。
+idempotent: true
+outputs:
+  source_path: 已核实的输入路径。
+  staged_path: 本次工作区中按字节暂存的原始副本路径。常规调用使用此路径打开。
+  copied: 本次是否新复制了原始副本。
+  open_path: prepare_maya_ocio=true 且成功时使用此路径调用 open_scene。
+  ocio: OCIO 路径检查结果；发生替换时附原路径、项目路径及探测状态。
+statuses:
+- SUCCESS
+- ERROR
+- BLOCKED
+errors:
+  WORKSPACE_ASSET_TYPE_REQUIRED: 首次绑定 ysj/rig_update 时缺资产分类。
+  WORKSPACE_ASSET_NAME_INVALID: 首次绑定 ysj/rig_update 时缺有效资产名。
+  WORKSPACE_SOURCE_INVALID: 源路径或原生场景格式无效。
+  WORKSPACE_SOURCE_MISSING: 场景文件不存在。
+  WORKSPACE_STAGE_FAILED: 无法复制或核对场景副本。
+  WORKSPACE_STAGE_PROVENANCE_FAILED: 无法读写输入来源记录。
+  WORKSPACE_OCIO_FORMAT_UNSUPPORTED: OCIO 开场准备要求 .ma。
+  WORKSPACE_OCIO_SCENE_UNRECOGNIZED: 场景的色彩管理块无法唯一识别。
+  WORKSPACE_OCIO_CONFIG_UNRESOLVED: 外部配置不可用，缺项目核准的替换映射。
+  WORKSPACE_OCIO_PROJECT_CONFIG_INVALID: 项目替换配置或 Maya 安装资源不可用。
+recovery:
+- 核对正式输入、工作区归属和暂存回执，再打开该副本。
+help:
+  summary: 复制指定场景到已绑定的 CGI 工作区，并记录输入来源。
+  usage: 通过 write_files 传入 workspace 和 source_path。首次绑定 ysj/rig_update 时传业务项目 ysj、形如 prp-nmwHammer 的固定资产工作区标识、已解析资产名和 asset_type。处理客供 Maya ASCII 时加 prepare_maya_ocio=true，成功后打开 open_path。
+  scenario: 给 Blender 或 Maya 的 open_scene 准备工作区副本。
+  safety: 只读原场景；保留已有的不同输入；操作无需启动 DCC。
+tests:
+  contract: tests/test_scene_stage_api.py
+  smoke: tests/test_scene_session.py
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_scene_stage_api.py
+handler: cgi_pipeline.capabilities.pipeline.workspace.stage_scene.handler:execute

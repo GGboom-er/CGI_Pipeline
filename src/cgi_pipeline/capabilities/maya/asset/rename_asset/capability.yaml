@@ -75,7 +75,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: '将当前场景按管线命名规范重命名并另存为。格式: {project}_{category}_{asset}_{stage}_{task}_v{version}.ma。不修改场景内容。'
-  usage: execute_api(maya.asset.rename_asset, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: '将当前场景按管线命名规范重命名并另存为。格式: {project}_{category}_{asset}_{stage}_{task}_v{version}.ma。不修改场景内容。'
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

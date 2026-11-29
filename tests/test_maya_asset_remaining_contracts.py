@@ -63,6 +63,17 @@ def test_remaining_maya_asset_handlers_reject_or_return_receipts(monkeypatch):
     assert simplify_uvsets.execute({"parameters": {}})["status"] == "ERROR"
 
 
+def test_preview_solid_uses_authored_color_space_and_preserves_legacy_values(monkeypatch):
+    _install_maya()
+    from cgi_pipeline.capabilities.maya.asset.maya_apply_materials import maya_apply_materials
+
+    monkeypatch.setattr(maya_apply_materials.cmds, 'colorManagementPrefs', lambda **_: 'ACEScg')
+    rgb = [0.7874, 0.0809, 0.2938]
+    tagged = {'type': 'solid', 'value': rgb, 'color_space': 'linear_srgb'}
+    assert [round(v, 6) for v in maya_apply_materials._preview_solid_rgb(tagged)] == [0.52414, 0.133356, 0.280648]
+    assert maya_apply_materials._preview_solid_rgb({'type': 'solid', 'value': rgb}) == rgb
+
+
 def test_build_asset_info_derives_foreground_task_sandbox(monkeypatch, tmp_path):
     _install_maya()
     from cgi_pipeline.capabilities.maya.asset.maya_build_asset_info import maya_build_asset_info

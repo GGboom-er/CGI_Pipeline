@@ -17,6 +17,21 @@ def opens_empty_scene(source_path: str) -> bool:
     return not source_path or os.path.splitext(source_path)[1].lower() in _NON_NATIVE
 
 
+def open_blender_scene(bpy, source_path: str) -> str:
+    """Load a native scene without importing its UI configuration."""
+    if source_path:
+        opened = bpy.ops.wm.open_mainfile(filepath=source_path, load_ui=False)
+    else:
+        opened = bpy.ops.wm.read_factory_settings(use_empty=True)
+    if not opened or 'FINISHED' not in opened:
+        raise RuntimeError(f'Blender scene open did not finish: {opened}')
+    actual = bpy.data.filepath or ''
+    if (source_path and (not actual or _scene_key(actual) != _scene_key(source_path))
+            or actual and not source_path):
+        raise RuntimeError(f'Opened scene mismatch: expected {source_path!r}, got {actual!r}')
+    return actual
+
+
 def build_open_code(source_path: str, dcc_type: str) -> str:
     """Explicit open always reads disk; only scene_session may reuse memory."""
     empty = opens_empty_scene(source_path)
@@ -34,13 +49,10 @@ def build_open_code(source_path: str, dcc_type: str) -> str:
             '    raise FileNotFoundError(f"Source file missing or empty after staging: {sp}")',
         ])
     if dcc_type == 'blender':
-        lines.append('import bpy')
-        lines.append('opened = bpy.ops.wm.read_factory_settings(use_empty=True)' if empty else
-                     'opened = bpy.ops.wm.open_mainfile(filepath=sp, load_ui=False)')
         lines.extend([
-            'if not opened or "FINISHED" not in opened:',
-            '    raise RuntimeError(f"Blender scene open did not finish: {opened}")',
-            'actual = bpy.data.filepath or ""',
+            'import bpy',
+            'from cgi_pipeline.core.scene_open import open_blender_scene',
+            'actual = open_blender_scene(bpy, "")' if empty else 'actual = open_blender_scene(bpy, sp)',
         ])
     else:
         lines.extend([

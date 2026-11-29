@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: Invalid actor identifier or editor context.}
 recovery: [Use object paths for ambiguous actors.]
-help: {summary: Inspect loaded-level UE actors., usage: "execute_api(ue.scene.actors.inspect, params={actors})", scenario: Capture actor state before an edit., safety: Read-only and bounded.}
+help: {summary: Inspect loaded-level UE actors., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Capture actor state before an edit., safety: Read-only and bounded.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor actor inspection.}
 handler: cgi_pipeline.capabilities.ue.scene_core:inspect_actors
 implementation: {status: implemented}

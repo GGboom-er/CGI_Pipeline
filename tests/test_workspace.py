@@ -15,7 +15,10 @@ def root(tmp_path, monkeypatch):
     monkeypatch.setattr(run_archive, 'PROJECT_ROOT', tmp_path)
     monkeypatch.setattr(run_archive, 'PROJECTS_DIR', tmp_path / 'projects')
     monkeypatch.setattr(run_archive, 'RUNS_DIR', tmp_path / 'runs')
-    monkeypatch.setattr('cgi_pipeline.core.service_manager.is_redis_alive', lambda: False)
+    def offline_broker():
+        raise OSError("isolated workspace test does not use Redis")
+
+    monkeypatch.setattr(run_archive, 'broker_client', offline_broker)
     # These tests exercise workspace/report and the legacy queue boundary.
     # Slot admission has its own pool/dispatch tests; never spawn real services
     # from a unit fixture whose broker and DCC are fake.
@@ -367,12 +370,11 @@ def test_mixed_pipeline_then_dcc_inspect_chain_retains_initialization_boundary(r
     assert Path(result['run_dir']).is_dir()
 
 
-def test_pure_memory_inspect_keeps_the_conservative_scene_target_policy(root):
-    payload = {'task_id': 'memory-inspect', 'api_id': 'maya.scene.graph.validate_delta',
+def test_pure_memory_compare_requires_no_scene_or_workspace(root):
+    payload = {'task_id': 'memory-inspect', 'api_id': 'pipeline.graph.validate_delta',
                'api_params': {'before': {}, 'after': {}}}
-    with pytest.raises(workspace.WorkspaceError) as error:
-        workspace.start_operation(payload, 'api')
-    assert error.value.code == 'SCENE_TARGET_REQUIRED'
+    result = workspace.start_operation(payload, 'api')
+    assert not result.get('run_dir')
     assert list(root.iterdir()) == []
 
 
@@ -451,24 +453,20 @@ def test_initial_state_write_is_atomic_and_failure_is_not_swallowed(root, monkey
 
 
 def test_bad_cache_path_does_not_create_or_modify_foreign_directory(root, monkeypatch):
-    import sys
     from types import SimpleNamespace
     foreign = root / 'foreign'
     redis = SimpleNamespace(hget=lambda *_: str(foreign))
-    monkeypatch.setitem(sys.modules, 'redis', SimpleNamespace(Redis=lambda **_: redis))
-    monkeypatch.setattr('cgi_pipeline.core.service_manager.is_redis_alive', lambda: True)
+    monkeypatch.setattr(run_archive, 'broker_client', lambda: redis)
     with pytest.raises(workspace.WorkspaceError):
         run_archive.create_run_dir('PL266', 'default', 'task', business_task_id='PL266')
     assert not foreign.exists()
 
 
 def test_cross_project_cache_is_rejected_before_any_write(root, monkeypatch):
-    import sys
     from types import SimpleNamespace
     first = begin('api-first', business_task_id='PL266')
     redis = SimpleNamespace(hget=lambda *_: first['run_dir'])
-    monkeypatch.setitem(sys.modules, 'redis', SimpleNamespace(Redis=lambda **_: redis))
-    monkeypatch.setattr('cgi_pipeline.core.service_manager.is_redis_alive', lambda: True)
+    monkeypatch.setattr(run_archive, 'broker_client', lambda: redis)
     before = {p: p.read_bytes() for p in root.rglob('*') if p.is_file()}
     with pytest.raises(workspace.WorkspaceError):
         run_archive.create_run_dir('PL266', 'another', 'task', business_task_id='PL266')

@@ -51,6 +51,11 @@ def _schema(cmds, node: str, name: str, user_defined: bool) -> dict:
         raise ValueError(f"Missing attribute type for {node}.{name}")
     row = {"name": name, "plug": f"{node}.{name}", "type": attr_type,
            "user_defined": user_defined}
+    row["nice_name"] = cmds.attributeQuery(name, node=node, niceName=True)
+    row["channel_box"] = bool(cmds.getAttr(f"{node}.{name}", channelBox=True))
+    row["locked"] = bool(cmds.getAttr(f"{node}.{name}", lock=True))
+    if attr_type in {"double", "float", "long", "short", "byte", "bool", "enum"}:
+        row["default"] = cmds.attributeQuery(name, node=node, listDefault=True) or []
     row.update({flag: _query_bool(cmds, node, name, flag) for flag in _FLAGS})
     row["children"] = cmds.attributeQuery(name, node=node, listChildren=True) or []
     row["enum"] = (cmds.attributeQuery(name, node=node, listEnum=True) or []

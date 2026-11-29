@@ -95,6 +95,29 @@ def test_final_host_rejects_catalog_changed_after_submission(generations):
     assert seen == []
 
 
+def test_atomic_batch_refuses_disabled_undo_before_any_handler(generations):
+    api_id, old, _, seen = generations
+    old[0][api_id]['effects'] = {'scene_write': 'test mutation'}
+    old[0][api_id]['modes'] = ['apply']
+    cmds = Mock(); cmds.undoInfo.return_value = False
+    result = execution.execute_batch([{'api_id': api_id}],
+                                    context={'cmds_module': cmds}, catalog_snapshot=old)
+    assert result['status'] == 'ERROR' and result['completed'] == 1
+    assert result['results'][0]['error_code'] == 'BATCH_UNDO_UNAVAILABLE'
+    assert result['rolled_back'] is False and seen == []
+    cmds.undo.assert_not_called()
+
+
+def test_read_only_batch_runs_with_undo_disabled_without_touching_history(generations):
+    api_id, old, _, seen = generations
+    cmds = Mock(); cmds.undoInfo.return_value = False
+    result = execution.execute_batch([{'api_id': api_id}],
+                                    context={'cmds_module': cmds}, catalog_snapshot=old)
+    assert result['status'] == 'SUCCESS' and seen == ['old']
+    cmds.undoInfo.assert_not_called()
+    cmds.undo.assert_not_called()
+
+
 @pytest.mark.parametrize("atomic", [True, False])
 def test_stale_batch_never_opens_undo_or_calls_handler(generations, atomic):
     api_id, _, new, seen = generations

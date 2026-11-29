@@ -26,14 +26,44 @@ def _exchange():
 def write_weights(records):
     """records contain skin UUID, influence UUID order, before and after arrays."""
     import maya.cmds as cmds
-    if not hasattr(cmds, COMMAND):
-        cmds.loadPlugin(os.path.abspath(__file__), quiet=True)
+    _load_command(cmds, COMMAND)
     token = uuid.uuid4().hex
     _exchange()[token] = records
     try:
-        getattr(cmds, COMMAND)(token)
+        import maya.mel as mel
+        mel.eval(f'{COMMAND} "{token}"')
+        if token in _exchange():
+            raise RuntimeError("Native weight command did not consume the array request")
     finally:
         _exchange().pop(token, None)
+
+
+def create_geometry(record):
+    import maya.cmds as cmds
+    _load_command(cmds, "cgiCreateGeometry1")
+    token = uuid.uuid4().hex
+    _exchange()[token] = record
+    try:
+        import maya.mel as mel
+        result = mel.eval(f'cgiCreateGeometry1 "{token}"')
+        if record.get("native_error"):
+            raise RuntimeError(record["native_error"])
+        if token in _exchange():
+            raise RuntimeError("Native geometry command did not consume the array request")
+        return result
+    finally:
+        _exchange().pop(token, None)
+
+
+def _load_command(cmds, command):
+    path = os.path.abspath(__file__)
+    # Maya's cmds getattr can manufacture callable wrappers for unknown commands.
+    # Only the plugin registry establishes that our native command is loaded.
+    if not cmds.pluginInfo(path, query=True, loaded=True):
+        cmds.loadPlugin(path, quiet=True)
+    registered = cmds.pluginInfo(path, query=True, command=True) or []
+    if command not in registered:
+        raise RuntimeError(f"Native command {command} is not registered; check plugin load/security status")
 
 
 def maya_useNewAPI():
@@ -93,6 +123,9 @@ def _command_class():
                 component_fn.setCompleteData(record["count"])
             skin.setWeights(path, component, om.MIntArray(range(width)),
                             om.MDoubleArray(reordered), False)
+            blend_key = key + "_blend"
+            if blend_key in record:
+                skin.setBlendWeights(path, component, om.MDoubleArray(record[blend_key]))
 
         def redoIt(self):
             written = []
@@ -120,8 +153,12 @@ def initializePlugin(plugin):
     import maya.api.OpenMaya as om
     command = _command_class()
     om.MFnPlugin(plugin, "CGI Pipeline", "1.0", "Any").registerCommand(COMMAND, command.creator)
+    from cgi_pipeline.capabilities.maya.scene_geometry_ops import command_class
+    geometry = command_class(om)
+    om.MFnPlugin(plugin, "CGI Pipeline", "1.0", "Any").registerCommand("cgiCreateGeometry1", geometry.creator)
 
 
 def uninitializePlugin(plugin):
     import maya.api.OpenMaya as om
     om.MFnPlugin(plugin).deregisterCommand(COMMAND)
+    om.MFnPlugin(plugin).deregisterCommand("cgiCreateGeometry1")

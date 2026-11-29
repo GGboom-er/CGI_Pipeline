@@ -53,7 +53,7 @@ recovery:
 - SUCCESS with background or unconfirmed mode and clean_state UNKNOWN proves only the verified save action. Default release remains blocked. Any separate explicit discard must be deliberately authorized after inspecting saved outputs; saving does not supply that authorization.
 help:
   summary: Save a managed native Blender file with next-version allocation and shared directory locking; report verified save completion separately from scene cleanliness.
-  usage: execute_api(blender.asset.save_scene, params={save_path})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Save a resident workspace snapshot, inspect the actual artifact and reported clean_state, then separately decide whether release or explicit discard is appropriate.
   safety: Writes only CGI projects/runs targets after protected-path checks. Existing files are not overwritten. Save and release are separate operations.
 tests: {contract: tests/test_blender_save_scene.py, concurrency: tests/test_scene_files.py}

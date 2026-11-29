@@ -36,13 +36,17 @@ def native_view(cmds, panel):
     return view
 
 
-def display_state(cmds, panel):
+def display_state(cmds, panel, *, isolate_mesh=False):
     flags = _FALSE_FLAGS + _EMPTY_FLAGS + _DISPLAY_FLAGS + ("rendererName", "polymeshes",
                                                           "mainListConnection")
     result = {flag: cmds.modelEditor(panel, query=True, **{flag: True}) for flag in flags}
-    if cmds.isolateSelect(panel, query=True, state=True):
+    isolated = bool(cmds.isolateSelect(panel, query=True, state=True))
+    if isolated and not isolate_mesh:
         raise ValueError("Isolate select is unsupported for grounded observations")
-    blocked = [flag for flag in _FALSE_FLAGS + _EMPTY_FLAGS if result[flag]]
+    # Maya sets both flags when isolateSelect is on. mesh_ray resolves the
+    # actual isolated mesh instance or face set separately.
+    allowed = {"viewSelected", "isFiltered"} if isolated and isolate_mesh else set()
+    blocked = [flag for flag in _FALSE_FLAGS + _EMPTY_FLAGS if result[flag] and flag not in allowed]
     if blocked:
         raise ValueError("Unsupported modelPanel filtering/drawing state: " + ", ".join(blocked))
     if result["rendererName"] not in ("vp2Renderer", "base_OpenGL_Renderer"):
@@ -58,7 +62,7 @@ def display_state(cmds, panel):
     return result
 
 
-def view_state(cmds, panel, view, identity):
+def view_state(cmds, panel, view, identity, *, isolate_mesh=False):
     camera = view.getCamera()
     camera_path = camera.fullPathName()
     values = {attr: cmds.getAttr(camera_path + "." + attr) for attr in _CAMERA_ATTRS}
@@ -72,7 +76,7 @@ def view_state(cmds, panel, view, identity):
             "camera_world_matrix_row_major": list(camera.inclusiveMatrix()),
             "model_view_matrix_row_major": list(view.modelViewMatrix()),
             "projection_matrix_row_major": list(view.projectionMatrix()),
-            "display": display_state(cmds, panel),
+            "display": display_state(cmds, panel, isolate_mesh=isolate_mesh),
             "time": cmds.currentTime(query=True),
             "selection": cmds.ls(selection=True, long=True) or []}
 

@@ -16,7 +16,7 @@ execution_strategy=control → 同一catalog/execution/receipt/audit → 短控�
 
 `project` 选择业务项目配置；可选 `workspace_project` 只选择工作区存储命名空间，省略时沿用 `project`。例如 `project=ysj, workspace_project=default, business_task_id=PL284` 使用 YSJ 规则，过程与结果位于 `projects/default/PL284`。工作区原生绑定、租约、恢复、任务闸均核对存储命名空间；业务项目另存于操作回执，不能借业务项目变化转移工作区。已有工作区不迁移。
 
-注册 workflow 的 `runtime_lifecycle=temporary` 由现有 Pipeline worker 持久化准入和收尾，临时通道不计入三个驻留名额，不抢占或释放驻留场景。每个临时操作先预留 `CGI_WORKFLOW_MEMORY_GB`（默认 4 GiB），保留池的最低可用内存；不足时返回可查询、可取消的 WAITING，自动重试准入。实际内存使用仍取决于资产，并非无限机器资源。根操作锁继续保证同工作区串行。发送结果未知不重发，失败保留其自身场景与诊断；保存成功且文件存在后只释放该操作的 worker/DCC，最终回执包括 `workflow_runtime`。明确选择“不保存并继续编辑”的同步分支由 `resident_when` 使用原驻留方式；自动校验、完整构建和保存后的同步使用临时方式。
+注册 workflow 的 `runtime_lifecycle=temporary` 由现有 Pipeline worker 持久化准入和收尾，临时通道不计入三个驻留名额，不抢占或释放驻留场景。每个临时操作先预留 `CGI_WORKFLOW_MEMORY_GB`（默认 4 GiB），保留池的最低可用内存；不足时返回可查询、可取消的 WAITING，自动重试准入。实际内存使用仍取决于资产，并非无限机器资源。根操作锁防止同一操作重复执行，runtime锁串行保护同一场景；独立临时workflow可共享工作区并行。中间ABC/材质JSON由input.info_dir落在各操作自己的artifacts目录，共享源快照及来源登记单独持staging锁，最终场景保存沿用目录版本锁。发送结果未知不重发，执行异常保留其自身场景与诊断；保存成功且文件存在后只释放该操作的 worker/DCC，最终回执包括 `workflow_runtime`。两条自动工作流均保存并使用临时运行时，不再提供驻留不保存分支。
 
 暂存优先保留源文件名和大小写；路径摘要只用于同名冲突副本。交付模板使用运行时校验的 `source_name`，不使用内部暂存别名。Maya 保存仍复用 `save_scene` 的目录锁和末尾版本递增；服务器原文件和已交付的旧文件不会自动改名。
 
@@ -24,7 +24,7 @@ execution_strategy=control → 同一catalog/execution/receipt/audit → 短控�
 
 `RuntimePool` 只保存资源归属，业务状态仍是原 workspace/operation/audit。receipt 回传 `runtime`（ID、generation、queue、root）；客户端不手选通道。每通道独立 PID/owner/锁、IPC、日志、TEMP 与 DCC 用户目录；源码、工具和项目配置保持原来源。非默认 pool 根附加稳定队列命名空间，避免共用 Redis 的验收服务与默认服务串队列。旧场景没有 runtime 归属时，`continue` 返回 `RUNTIME_LEGACY_BOUND`，不能隐式转移或重载；显式 `open` 才在新通道打开已保存源。
 
-`pipeline.runtime.status` 和 `pipeline.runtime.release` 是目录登记的 `execution_strategy=control` 独立 API，仍经过同一个契约、执行核、receipt 和 audit。状态读取不需要空槽；释放在独立控制锁内先置 DRAINING，拒绝 pending/active，经所属通道查询 fresh dirty 后才关闭宿主及其 Worker。保存和释放分开；默认 dirty/UNKNOWN 拒绝，显式 discard 才允许丢弃。RPC 或停止结果未知时保留 DRAINING 占槽。故障恢复只停止 PID、出生时间、命令及 runtime 环境都匹配的进程；宿主 Popen 前意图未完成、身份不明或记录损坏都保留 UNKNOWN，不能从元数据缺失推断已清空。资源确认退出后保留 LOST 工作区，后续须显式 open。
+`pipeline.runtime.status` 和 `pipeline.runtime.release` 是目录登记的 `execution_strategy=control` 独立 API，仍经过同一个契约、执行核、receipt 和 audit。状态读取不需要空槽；释放在独立控制锁内先置 DRAINING，拒绝 pending/active，经所属通道查询 fresh dirty 后才关闭宿主及其 Worker。保存和释放分开；默认 dirty/UNKNOWN 拒绝，显式 discard 才允许丢弃。RPC 或停止结果未知时保留 DRAINING 占槽。故障恢复只停止 PID、出生时间、命令及 runtime 环境都匹配的进程；宿主 Popen 前意图未完成、身份不明或记录损坏都保留 UNKNOWN，不能从元数据缺失推断已清空。资源确认退出后保留 LOST 工作区，后续须显式 open。`status` 遇到身份确认已死的所属进程，就走同一条 discard 恢复路径直接回收为 LOST（不停活进程、不重放；发布不完整的照旧占槽），并列出各工作区自有的独立桌面 Maya。空闲清扫进程 `cgi_pipeline.core.runtime_reaper` 由驻留后台或独立桌面 Maya 启动时拉起，全机唯一，没有可管对象就退出。它按 `idle_since`（独立桌面 Maya 按最后一次前台调用）判断空闲，超过 `CGI_RUNTIME_IDLE_TIMEOUT_MIN` 后走默认 release 或 `gui_session` `stop`；dirty 或 UNKNOWN 只记 `idle_release_blocked`，新的工作开始前不再重试，从不 discard。
 
 根操作在原 operation state 写入执行尝试，并在原 operation 目录原子存储终态 result。晚确认重投恢复原 receipt；已有 RUNNING 且缺终态结果返回 NEEDS_ATTENTION，不能重做写操作。generation 或所属进程不匹配在 API 副作用前拒绝。该防重放不等于工作流业务回滚，也不自动取消迁移前的旧队列消息。
 
@@ -48,7 +48,68 @@ Workflow 节点使用 canonical `api_id`；参数和规范操作模式由 `contr
 
 分段准备只允许显式延后同段尚未产生的前驱输出；每步实际派发前仍严格求值。每段只使用首步来源初始化场景一次，后续来源声明会检查模板，不触发逐步重开。原生字面批次的参数和来源都不得含模板；需要前驱输出时由顺序执行路径求值。`iter_workflow_variants` 使用同一编译器枚举有限 bool/enum 控制域，治理检查覆盖所有合法分支及修复 API；只有显式 reject 可以跳过，其他错误和零合法分支都失败。
 
-公开入口只有 `blender_to_maya_full_build(pack_textures=false)` 与 `tex_to_rig_verify_and_sync(mode=check, save_result=false)`。前者为 5/6 步，打包在提材质后、赋材质前；后者当前注册的 check 为 5 步（含层级预检/整理），geometry 为 9/10 步，geometry_materials 为 11/12 步，只有 save_result=true 增加最终保存。check + save_result=true 在工作区和 DCC 之前拒绝。机器结果与报告保留有效参数、保存请求、实际保存状态及保存路径；只从成功保存回执确认落盘，暂存文件和驻留场景修改不代表结果已保存。
+公开自动执行入口为 `blender_to_maya_full_build(pack_textures=false)` 与 `tex_to_rig_verify_and_sync(mode=check)`，两者均保存Maya结果。完整代理绑定不登记成静态 Workflow，由 AI 按 proxy-rig 技能和 [Proxy 规范](../../src/cgi_pipeline/capabilities/maya/asset/proxy_rig/README.md#稳定判断顺序) 驱动现有 API。
+
+### 业务步骤与通过条件
+
+下列两条为纯 API 工作流。调用方确定输入与已提供的选项后提交一次，等待终态，简短汇报结果、报告路径及实际产物路径即可；不逐步插入 AI 审批、截图判断、人工重组 API 或额外修复。缺少会改变操作的输入时才补问。失败按原 task_id 恢复回执，保留原错误和已完成结果；修复仅走已声明的失败策略，不自动重跑整链。
+
+步骤顺序和分支唯一来自 `workflows/*.json` 及其 fragments，经 `compile_workflow` 编译；以下表格解释其业务含义，不建立另一份可执行步骤表。各 API 的具体校验仍由 capability 契约拥有，步骤数以当前选项编译结果为准。
+
+**Blender → Maya：** 输入为明确的 `.blend` 来源，或项目与资产解析到的来源；写入前完成输入校验、源定位和沙盒隔离。`pack_textures=false` 为 5 步；true 为下表 7 步，跳过第 3、7 步即默认分支。
+
+用户只选择是否打包。第3步是打包内部的贴图准备，第7步是最终封装：必须先复制到输出sourceimages并改写材质JSON，后续赋材才引用复制路径；保存Maya后再写ZIP。两处消费共用texMaster_1k目录优先规则：只检查对应目录存在，不逐文件择优、回退或搜索；已复制的输出路径保持不变。
+
+| 顺序 / step_id | 本步工作 | 通过条件与边界 |
+|---|---|---|
+| 1 export_abc | 从配置的几何根导出 ABC | 导出 API 成功并返回 ABC 路径，后续只消费该结果；不改正式源 |
+| 2 extract_materials | 提取材质与逐面分配数据 | 提取 API 成功并返回材质 JSON；支持范围及近似信息由该 API 如实记录 |
+| 3 package_textures（打包内部） | 按1k目录规则选择来源并复制贴图，改写材质 JSON | 后续赋材消费输出贴图路径；不单列用户选项，不由 AI 另找贴图 |
+| 4 build_mesh | 从第 1 步 ABC 构建 Maya 几何 | 构建 API 成功，后续在同一工作场景继续；不将 ABC 暂存文件称为最终 Maya |
+| 5 apply_materials | 按材质 JSON 建材质并逐面赋予 | API 的匹配、面分配等检查通过；失败返回错误并终止，不用 AI 外观判断代替赋材结果 |
+| 6 save | 保存 Maya 结果 | 保存 API 成功，回执提供实际 output_path；文件版本以返回路径为准 |
+| 7 package_asset（可选） | 将已保存 Maya 与引用贴图打成单资产 ZIP | 打包 API 成功返回 ZIP；包内只含本资产 Maya 与对应贴图，不加入报告等过程文件 |
+
+完成：默认分支返回已保存 Maya 路径；打包分支还返回单资产 ZIP。以工作流终态和实际产物回执报告执行完成，外观是否满意由用户检查；不追加 AI 质量批准、常规复开或另一台机器测试。包内引用策略和可用范围沿用打包 API，未测试范围不扩大声明。
+
+**贴图资产 → 绑定校验 / 同步：** 输入为项目、资产及可选明确源/目标，唯一控制参数为 `mode`。check为6步，geometry为10步，geometry_materials为12步，均保存，不提供不落盘分支。下表为geometry_materials的完整12步；去掉第3、10步为geometry；check仅执行第1、2、4、5、6、12步。
+
+| 顺序 / step_id | 本步工作 | 通过条件与边界 |
+|---|---|---|
+| 1 resolve_files | 按参数和项目配置解析贴图源、目标绑定与语义名称 | 解析 API 成功并返回明确文件；不猜另一资产替代缺失输入 |
+| 2 export_abc | 从解析出的源导出几何 ABC | 导出 API 成功；目标侧消费该 ABC |
+| 3 extract_materials（仅 geometry_materials） | 提取源材质与逐面分配 | 提取 API 成功；仅本模式后续赋材 |
+| 4 check_hierarchy_pre | 打开目标沙盒，预检绑定层级 | 预检正常完成并返回问题数据；已声明 block_on_fail=false，发现问题交下一步整理 |
+| 5 fix_hierarchy_pre | 按预检结果整理层级 | 整理 API 成功；当前配置允许 delete_extra_top_nodes=true，因此 check 也不是严格只读场景操作；不改正式源 |
+| 6 compare_pre | 比较源 ABC 与整理后的目标几何 | 比较 API 成功并返回差异；SUCCESS 表示比较完成，不要求差异为零 |
+| 7 sync（仅同步模式） | 依据比较结果执行已有增量同步 | 同步 API 成功；范围和不支持项沿用 API 契约，不由 AI 手动补齐未匹配模型 |
+| 8 check_hierarchy_post（仅同步模式） | 记录标准层级是否存在、各模型是否有且仅有一个正确orig | cmds.deformableShape(originalGeometry=True)确认原始几何，不能依据intermediateObject勾选或ShapeOrig名称识别；异常模型与原因写本步报告，block_on_fail=false，不修复、不重试、不回退、不阻断 |
+| 9 fix_shapes（仅同步模式） | 规范目标 shape 名称 | API 成功；延续前述目标几何根，不扩展到无关对象 |
+| 10 assign_materials（仅 geometry_materials） | 使用第 3 步材质数据赋材 | 赋材 API 成功；匹配或面分配失败按 API 错误终止 |
+| 11 verify（仅同步模式） | 再次比较并输出同步后差异 | 比较 API 成功；差异数量如实留在结果中，不设零差异门槛、不要求 AI 决策或自动追加修复 |
+| 12 save（全部模式） | 保存当前绑定结果 | 始终执行并返回实际保存路径；检查报告中存在问题也继续保存，不要求AI批准 |
+
+完成：全部模式给出已保存Maya、结果和报告路径。比较差异、层级与orig问题由用户查看，不由AI推导失败或补救策略。
+
+两条工作流共同保留 `effective_parameters / save_requested / result_saved / saved_results`，均请求保存。工作流执行完成不等于所有检查通过或用户接受。正常汇报只需结果、报告路径和已保存产物路径；检查问题留对应步骤，不追加AI判断。文件无法读取或命令本身无法执行的原生异常仍如实记录，不能伪造后续产物。
+
+代理绑定属于另一种分工：AI 按实际结构观察与决定、API施工，数据与视觉分别验证；完整步骤、禁止事项、通过条件、局部返工和报告字段由上述 Proxy owner 维护，本文件不复制其造型标准。用户验收与动作性能测试仍与静态流程完成分开。
+
+### 三条流程如何配合
+
+三条入口按目标选用，不默认全部串跑。绑定同步已内部完成 Blender 几何导出和可选材质提取，不先运行 Blender→Maya 再重复同步；只有需要独立 Maya 模型交付时才运行转换流程。
+
+| 当前目标 | 入口与输入 | 交给下一步的结果 |
+|---|---|---|
+| 独立 Maya 模型 | Blender→Maya，输入角色与来源 Blend，按需要选择打包 | 实际 `saved_results` 中的 Maya；开启打包再交付 `package_asset.output_path` 的 ZIP |
+| 更新已有绑定 | 绑定同步，输入角色、贴图来源与目标绑定，选择 mode | 实际 `saved_results` 中的绑定结果；比较、层级和 orig 问题保留在本次报告 |
+| 为绑定生成代理 | `maya.asset.proxy_rig`，输入指定绑定，或按项目定位 Master | 由 Proxy 规范定义的最终已保存文件和固定 HTML 报告 |
+
+需要对同步后的绑定生成代理时，明确把本次回执返回的已保存 Maya 路径交给 Proxy 作为来源，不能重新自动定位正式库而丢失同步结果；未运行同步时仍按原规则定位 Master。角色名、业务 project、workspace_project 各自沿用其原身份，不从暂存文件名猜角色或把存储命名空间当业务项目。各角色独立输出，后续始终消费实际返回路径，不推算版本号。
+
+贴图选择共用 `prefer_1k_textures`：先按对应 1k 目录是否存在选择路径，再让原赋材或复制步骤消费该路径，不因原 texMaster 文件缺失而提前拒绝有效 1k 来源。打包时仅复制一次，赋材消费复制后的材质 JSON，最终 ZIP 从保存回执取场景；未开启打包不额外复制。打包 API 保持只封装既有文件，不改 Maya 内引用，也不声称迁至任意机器后贴图自动解析已验。
+
+自动流程不追加 AI 检查，Proxy 的实际阅图按其规范执行；两者均从原 task_id 恢复执行结果，不把查询结果当重新运行，也不在流程衔接时默认重复打开已在同段使用的场景。
 
 步骤未声明 `failure_policy` 时默认 `abort`。显式策略只有四种：
 
@@ -99,6 +160,8 @@ owner 被替换、进程退出或初始化失败时，continue 返回 `WORKSPACE
 显式 `open` 总是重新读取原生源文件，包括与当前场景同一路径的情况。专用开场景操作同时确认传输、exec 回执、操作身份、宿主及实际场景路径，失败不记为 READY；通用 `exec_code` 的任意嵌套业务状态不被全局提升。空来源或 ABC/FBX 等非原生来源初始化空场景，后续导入仍由相应 API 完成。
 
 前台默认操作选定会话的现有场景；显式 workspace_id 只关联报告，不把后台场景搬到前台。前台不支持 `scene_action=open`；实际开场景由对应 API 执行。前台必须给显式端口并满足该宿主桥契约；`execute_batch` 当前仅支持 Maya 前台批次，不能从单 API 的 foreground 标签推断其他宿主也支持前台 batch。
+
+共享工作区的 `workspace.lock` 只保护元数据短事务，`workspace_report.lock` 保护总报告单写入者。MCP 调用把总报告刷新交给现有受控线程生命周期：操作收据和独立报告仍同步发布，根 `REPORT.md` 按代次合并最终更新；服务排空必须等待此写入者结束。`report_published_generation` 记录已发布代次，异步失败只写 `report_refresh_error` 并保留原操作结果，下次刷新恢复。直接 CLI/Worker 调用保留同步汇总语义。两批角色可在同一工作区内以不同前台端口及独立目录并行；端口内的单调用锁不提供跨多个调用的整批场景独占。后台驻留调用共用一个runtime场景仍串行；独立临时workflow按各自runtime并行，不因同工作区阻塞。旧执行进程不会热更新，已运行任务保留原终态，更新后新启动的worker才采用此边界。
 
 ## 保存与写入范围
 

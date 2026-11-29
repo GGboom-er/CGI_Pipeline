@@ -6,6 +6,9 @@ from copy import deepcopy
 from pathlib import Path
 
 import yaml
+import pytest
+from skin_array_stub import ArraySkin
+from cgi_pipeline.capabilities.maya.rig.skin import weights as skin_arrays
 
 from cgi_pipeline.capabilities.maya import animation_core
 from cgi_pipeline.capabilities.maya.rig.skin import core as skin_core
@@ -14,6 +17,11 @@ from cgi_pipeline.contracts import ApiContext, validate_spec
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def native_array_test_double(monkeypatch):
+    monkeypatch.setattr(skin_arrays, "SkinClusterTools", ArraySkin)
 
 
 def _context(cmds, api_id):
@@ -101,6 +109,11 @@ class AnimationCmds:
 
 
 class SkinCmds:
+    def getAttr(self, plug, **kwargs):
+        if plug.endswith(".intermediateObject"): return False
+        raise ValueError(plug)
+    def objExists(self, name):
+        return name.lstrip(':') in self.nodes
     def __init__(self):
         self.nodes = {
             "|mesh": "transform", "|mesh|meshShape": "mesh",
@@ -108,6 +121,7 @@ class SkinCmds:
         }
         self.history = []
         self.influences = []
+        self.bind_options = {}
         self.weights = {0: [], 1: []}
         self.undo_calls = []
         self.undo_count = 0
@@ -153,7 +167,8 @@ class SkinCmds:
             self.history.remove(cluster)
             del self.nodes[cluster]
             return None
-        cluster = kwargs.get("name") or "skinCluster1"
+        self.bind_options = dict(kwargs)
+        cluster = (kwargs.get("name") or "skinCluster1").lstrip(":")
         self.nodes[cluster] = "skinCluster"
         self.history = [cluster]
         self.influences = list(args[:-1])
@@ -185,7 +200,8 @@ def test_new_manifests_are_valid_and_contract_tested():
     for relative in paths:
         spec = validate_spec(yaml.safe_load((ROOT / relative).read_text(encoding="utf-8")), relative)
         assert spec["implementation"]["status"] == "implemented"
-        assert spec["verification"]["level"] == "contract_tested"
+        assert spec['verification']['level'] in {'contract_tested', 'live_tested'}
+        assert spec['verification']['evidence']
         assert {"summary", "usage", "scenario", "safety"} <= set(spec["help"])
         assert all(isinstance(value, str) and value for value in spec["help"].values())
 
@@ -203,7 +219,7 @@ def test_time_query_and_set_range_use_one_canonical_contract():
     )
     assert changed["status"] == "SUCCESS"
     assert changed["output"]["timeline"]["playback_start"] == 10.0
-    assert cmds.undo_calls[0]["openChunk"] is True
+    assert any(call.get("openChunk") for call in cmds.undo_calls)
     assert cmds.undo_calls[-1]["closeChunk"] is True
 
 
@@ -384,11 +400,14 @@ def test_skin_bind_default_max_influences_accepts_two_joints():
     cmds = SkinCmds()
     result = skin_core.bind_skin(
         {"action": "bind", "mesh": "|mesh", "joints": ["|j1", "|j2"],
-         "max_influences": 4, "bind_method": 0, "name": "", "skin_cluster": ""},
+         "bind_method": 0, "name": "", "skin_cluster": ""},
         _context(cmds, "maya.rig.skin.bind"),
     )
     assert result["status"] == "SUCCESS"
-    assert result["output"]["max_influences"] == 4
+    assert result["output"]["max_influences"] == 1
+    assert cmds.bind_options["maximumInfluences"] == 1
+    assert cmds.bind_options["obeyMaxInfluences"] is False
+    assert "lockWeights" not in cmds.bind_options
 
 
 def test_skin_bind_method_three_is_rejected_before_mutation():

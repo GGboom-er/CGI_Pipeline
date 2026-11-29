@@ -8,6 +8,12 @@ import pytest
 from cgi_pipeline.capabilities.maya.rig.skin import copy_weights
 from cgi_pipeline.capabilities.maya.rig.rig_ops_common import mesh
 from cgi_pipeline.contracts import ApiContext
+from skin_array_stub import ArraySkin
+
+
+@pytest.fixture(autouse=True)
+def _array_backend(monkeypatch):
+    monkeypatch.setattr(copy_weights, "SkinClusterTools", ArraySkin)
 
 
 def _context(cmds):
@@ -18,6 +24,14 @@ def _context(cmds):
 
 
 class SkinCmds:
+    def objExists(self, name):
+        return bool(self.ls(name.lstrip(':')))
+
+    def getAttr(self, plug, **kwargs):
+        if plug.endswith('.intermediateObject'):
+            return False
+        raise ValueError(plug)
+
     def __init__(self, normalized=True):
         self.nodes = {"|source": "transform", "|source|sourceShape": "mesh",
                       "|target": "transform", "|target|targetShape": "mesh",
@@ -57,7 +71,7 @@ class SkinCmds:
     def skinCluster(self, *args, **kwargs):
         if kwargs.get("query") and kwargs.get("influence"):
             return self.influences[args[0]]
-        node = "|" + kwargs.get("name", "targetSkin")
+        node = "|" + kwargs.get("name", "targetSkin").lstrip(":")
         self.nodes[node] = "skinCluster"
         self.influences[node] = list(args[:-1])
         self.history["|target|targetShape"] = [node]
@@ -91,7 +105,9 @@ def test_copy_omits_mirror_mode_and_mirror_uses_it():
          "create_missing_target_skin_cluster": True}, _context(cmds),
     )
     assert copied["status"] == "SUCCESS"
-    assert len(copied["output"]["verified_vertices"]) == 3
+    verification = copied["output"]["verification"]
+    assert verification["vertex_count"] == 3 and verification["influence_count"] == 2
+    assert verification["max_normalization_error"] == 0.0
     assert cmds.copy_kwargs["noMirror"] is True
     assert "mirrorMode" not in cmds.copy_kwargs
 
@@ -104,7 +120,7 @@ def test_copy_omits_mirror_mode_and_mirror_uses_it():
 
     mirrored = copy_weights.copy_weights(
         {"source_mesh": "|source", "target_mesh": "|target",
-         "target_skin_cluster": "|targetSkin", "mirror": True, "mirror_mode": "XZ"},
+         "target_skin_cluster": "|targetSC", "mirror": True, "mirror_mode": "XZ"},
         _context(cmds),
     )
     assert mirrored["status"] == "SUCCESS"
@@ -126,7 +142,7 @@ def test_invalid_contract_preflights_and_bad_readback_rolls_back():
         {"source_mesh": "|source", "target_mesh": "|target",
          "create_missing_target_skin_cluster": True}, _context(cmds),
     )
-    assert failed["status"] == "ERROR" and "|targetSkin" not in cmds.nodes
+    assert failed["status"] == "ERROR" and "|targetSC" not in cmds.nodes
     assert cmds.undo_calls[-1] == {"undo": True}
 
 

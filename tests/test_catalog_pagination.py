@@ -12,8 +12,8 @@ class _FakeMcp:
     def __init__(self):
         self.tools = {}
 
-    def tool(self, *, name, annotations):
-        del annotations
+    def tool(self, *, name, annotations, title=None, output_schema=None):
+        del annotations, title, output_schema
 
         def register(function):
             self.tools[name] = function
@@ -73,7 +73,7 @@ def test_mcp_list_apis_defaults_to_compact_page_and_keeps_summary_shape():
     assert len(result["apis"]) <= 20
     assert result["catalog_version"] == catalog_version()
     assert {"total", "catalog_version", "next_cursor", "apis"} <= result.keys()
-    assert all(set(row) == {"api_id", "access", "modes", "summary"} for row in result["apis"])
+    assert all(set(row) == {"api_id", "access", "modes", "summary", "tools"} for row in result["apis"])
     assert all(row["summary"] for row in result["apis"])
 
 
@@ -193,7 +193,6 @@ def test_target_query_aliases_share_results_and_pagination_fingerprints(alias, c
 
 @pytest.mark.parametrize("api_id", [
     "maya.asset.maya_freeze_transforms",
-    "maya.rig.maya_fix_shape_names",
 ])
 def test_source_path_scene_open_effects_are_discoverable(api_id):
     from cgi_pipeline import api
@@ -202,6 +201,16 @@ def test_source_path_scene_open_effects_are_discoverable(api_id):
     for effect in ("file_read", "host_state_write"):
         assert "context.source_path" in spec["effects"][effect]
         assert api_id in {row["api_id"] for row in api.list(effects=[effect])}
+
+
+def test_shape_naming_declares_only_in_scene_effects():
+    from cgi_pipeline import api
+
+    api_id = "maya.rig.maya_fix_shape_names"
+    assert set(api.help(api_id)["effects"]) == {"scene_read", "scene_write"}
+    assert api_id in {row["api_id"] for row in api.list(effects=["scene_write"])}
+    for effect in ("file_read", "file_write", "host_state_write"):
+        assert api_id not in {row["api_id"] for row in api.list(effects=[effect])}
 
 
 def test_skinweight_cleanup_declares_no_scene_open():
@@ -229,9 +238,10 @@ def test_business_writes_keep_inspect_intent_but_are_discoverable_as_write_acces
 
     ids = {
         'blender.asset.blender_build_asset_info', 'blender.asset.blender_capture_viewport',
-        'maya.asset.check_uvsets', 'maya.asset.maya_build_asset_info', 'maya.asset.maya_capture_viewport',
-        'maya.asset.maya_check_textures', 'maya.asset.maya_compare_asset_in_scene', 'maya.asset.validate_publish',
-        'pipeline.pipeline.pipeline_compare_asset',
+        'maya.asset.maya_build_asset_info', 'maya.asset.maya_capture_viewport',
+        'maya.asset.maya_check_textures', 'maya.asset.validate_publish',
     }
     assert ids <= {row['api_id'] for row in api.list(access='write', modes=['inspect'])}
     assert not ids & {row['api_id'] for row in api.list(access='read')}
+    reads = {'maya.asset.check_uvsets', 'maya.asset.maya_compare_asset_in_scene', 'pipeline.pipeline.pipeline_compare_asset'}
+    assert reads <= {row['api_id'] for row in api.list(access='read', modes=['inspect'])}

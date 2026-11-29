@@ -1,6 +1,7 @@
 # cgi_pipeline/core/dcc_factory.py
 # DCC Worker 工厂 + 源文件打开逻辑（独立于 Celery，可在任意进程中使用）
 
+from pathlib import Path
 import logging
 import sys
 import uuid
@@ -76,10 +77,7 @@ class WarmWorkerProxy:
         if not pool_entry or (pool_entry['worker'].process and pool_entry['worker'].process.poll() is not None):
             if pool_entry:
                 logger.warning(f"[{dcc_type}] Warm worker 崩溃或丢失，重新启动新进程。")
-                try:
-                    pool_entry['worker']._cleanup_ipc_dirs()
-                except Exception:
-                    pass
+                pool_entry['worker'].shutdown(reason=f'previous {dcc_type} exited')
             
             logger.info(f"[{dcc_type}] 启动新的 IPC 批处理进程 (常驻温水池模式)")
             if dcc_type == 'maya':
@@ -89,6 +87,9 @@ class WarmWorkerProxy:
                 from cgi_pipeline.hosts.blender.worker import BlenderWorker
                 # 对于常驻池，Blender 不再初始带入 source_path，而是依靠 open_source_file 动态加载
                 real_w = BlenderWorker(None)
+            elif dcc_type == 'ue':
+                from cgi_pipeline.hosts.ue.worker import UnrealWorker
+                real_w = UnrealWorker(source_path)
             else:
                 raise ValueError(f"不支持的常驻池类型: {dcc_type}")
                 
@@ -103,7 +104,11 @@ class WarmWorkerProxy:
             pool_entry = _warm_pool[dcc_type]
         else:
             # 复用既有进程：源码变了先重载，避免跑它启动时导入的旧版
-            _sync_worker_code(pool_entry, dcc_type)
+            if dcc_type == 'ue':
+                if source_path and pool_entry['worker'].project != Path(source_path).resolve():
+                    raise ValueError('Release the current UE project before switching projects')
+            else:
+                _sync_worker_code(pool_entry, dcc_type)
 
         self.real_worker = pool_entry['worker']
         pool_entry['task_count'] += 1
@@ -139,11 +144,78 @@ class WarmWorkerProxy:
                 f"[{self.dcc_type}] 常驻进程已执行 {_WARM_POOL_RECYCLE_AFTER} 次任务，"
                 f"触发定期回收释放内存。"
             )
-            try:
-                self.real_worker.shutdown()
-            except Exception:
-                pass
+            report = self.real_worker.shutdown()
             _warm_pool.pop(self.dcc_type, None)
+            if report and report.get('status') != 'SUCCESS':
+                raise RuntimeError(f'DCC recycle failed: {report}')
+
+
+def start_owned_host(host, uproject, workspace_id):
+    from cgi_pipeline.hosts.runtime import host_runtime
+    runtime = host_runtime(_PROJECT_ROOT)
+    if not runtime.enabled or not workspace_id:
+        raise ValueError('Starting an owned DCC requires an isolated workspace lane')
+    if host not in ('maya', 'blender', 'ue'):
+        raise ValueError(f'Unsupported managed host: {host}')
+    if host == 'ue' and not uproject:
+        entry = _warm_pool.get('ue')
+        if not entry or entry['worker'].process.poll() is not None:
+            raise ValueError('Specify uproject when starting an Unreal Editor')
+        uproject = str(entry['worker'].project)
+    elif host != 'ue' and uproject:
+        raise ValueError('uproject is only supported for Unreal Editor')
+    previous = (_warm_pool.get(host) or {}).get('worker')
+    proxy = WarmWorkerProxy(host, uproject, workspace_id=workspace_id)
+    worker = proxy.real_worker
+    try:
+        if host == 'ue':
+            pid = worker.python('import os\nresult = os.getpid()')
+        else:
+            receipt = worker.run_api({'task_id': 'ready-' + uuid.uuid4().hex,
+                                      'api_id': '__READY__', 'timeout': 30})
+            pid = receipt.get('detail') if receipt.get('status') == 'SUCCESS' else None
+        if pid != worker.process.pid or worker.process.poll() is not None:
+            raise RuntimeError(f'{host} readiness check failed for owned PID {worker.process.pid}')
+    except Exception:
+        if worker is not previous:
+            worker.shutdown(reason='DCC readiness check failed')
+        raise
+    return dict(host=host, pid=pid, worker_id=worker.worker_id, reused=worker is previous,
+                runtime_id=runtime.runtime_id, generation=runtime.generation,
+                workspace_id=workspace_id, **({'port': worker.port, 'uproject': str(worker.project)}
+                                                 if host == 'ue' else {}))
+
+
+def existing_host(payload, host):
+    from cgi_pipeline.core.workspace import WorkspaceError
+    ref = payload['api_context']['session_ref']
+    lease = payload.get('runtime') or {}
+    worker = (_warm_pool.get(host) or {}).get('worker')
+    if (ref['host'] != host or lease.get('generation') != ref['generation']
+            or lease.get('runtime_id') != ref['runtime_id'] or not worker
+            or worker.worker_id != ref['worker_id'] or worker.process.pid != ref['pid']
+            or worker.process.poll() is not None):
+        raise WorkspaceError('SESSION_UNAVAILABLE', 'The exact owned DCC is no longer live')
+    # Adopt the exact in-memory scene for subsequent legacy workspace continuations.
+    # Never stage/open a file or replace its existing binding on a repeated read.
+    if host in ('maya', 'blender'):
+        from cgi_pipeline.core.workspace import get_scene_binding, record_scene_binding
+        binding = get_scene_binding(payload['run_dir'], host)
+        if (binding.get('worker_id') != worker.worker_id or binding.get('generation') != ref['generation']):
+            record_scene_binding(payload['run_dir'], host, dict(state='READY', origin='', source_path='',
+                                 worker_id=worker.worker_id, generation=ref['generation'], runtime_id=ref['runtime_id']))
+        worker._scene_workspace_id = payload['workspace_id']
+    payload['scene_session'] = {'status': 'REUSED', 'opened': False, 'staged': False, 'worker_id': worker.worker_id}
+    return worker
+
+
+def owned_ue_port(context, params):
+    """Explicit ports refer to existing sessions. Otherwise use the assigned lane."""
+    workspace_id = context.extras.get('workspace_id')
+    project = params.get('uproject')
+    if not project and context.source_path.lower().endswith('.uproject'):
+        project = context.source_path
+    return start_owned_host('ue', project, workspace_id)['port']
 
 
 def create_worker(dcc_type: str = 'maya', source_path: str = None, workspace_id: str = None):

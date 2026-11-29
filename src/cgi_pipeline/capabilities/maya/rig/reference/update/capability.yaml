@@ -69,7 +69,7 @@ recovery:
 - Retry preview before apply.
 help:
   summary: Update Maya references from an explicit project-resolved mapping.
-  usage: execute_api(maya.rig.reference.update, params={operation, target_map})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   safety: apply is destructive; preview is the default review step in workflows.
 tests:
   unit:

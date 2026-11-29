@@ -37,4 +37,4 @@ async def execute_workflow(request: Request):
         'workspace_id', 'business_task_id', 'scene_action'
     ) if key in body}
     result = await asyncio.to_thread(_submit_workflow, payload)
-    return {**result, 'dispatched': result.get('status') == 'SUBMITTED'}
+    return {'dispatched': result.get('status') == 'SUBMITTED', **result}

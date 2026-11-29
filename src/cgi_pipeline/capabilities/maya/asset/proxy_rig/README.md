@@ -6,6 +6,13 @@
 
 ## Agent 的入口
 
+恢复版现有的八阶段执行核对和交付硬检查，调用与记录规则见本仓库
+`.agents/skills/proxy-rig/SKILL.md` 的固定顺序之后三段。`delivery_gate.record_step`
+拒绝跳阶段、空或变化证据；`delivery_gate.collect` 仅在最终文件正常复开后通过已登记
+CGI 调用，读取原生状态。最终报告自动读取验证 JSON 的同名 `.gate.json`，缺证据或
+八阶段未核完不能标为 ready_for_user；存在未迁出旧输入、施工组或错误代理显示值必须修改。
+这不替代实际阅图，也不表示旧 API 已有 prepare_job/build_job/deliver_job 能力。
+
 本文件是本业务的 Agent 作业方法 owner，通用 CGI 操作 Skill 负责选入口、传输和恢复。
 新会话、新角色从本入口读取当前方法与能力边界，不以旧角色 plan 或会话记忆代替。
 `capability.yaml/plan.py` 固定输入，`mesh_reduce` 等共享 API 固定执行，
@@ -23,7 +30,7 @@
 沙盒源，不为用户正在检查的候选常规追加检查点；正式源始终只读。任何超时均恢复原 task_id，
 不重发构建。业务 project 与 workspace_project 分开填写。
 
-通过 `execute_api` 执行同一场景的三个阶段：
+同一 Maya 会话内通过 `export_asset` 获取 inventory 和 plan 预览，通过 `build_asset` 应用 plan：
 
 1. `mode=inspect`：复用 `hosts/maya/asset_info_collector.py` 的
    `resolve_cache_group / mesh_transforms_under / get_deform_input`，从项目配置
@@ -79,7 +86,7 @@ ysj 的 Master 专用 `Geometry/data`（含 `visData`）不交付 Proxy。用户
 该预清理与几何构建分阶段留回执；不假定每个公共原生命令都有独立 undo 条目。
 不能为已确认不交付的数据再建立监测重接系统。
 
-本入口本身不替代开放的造型判断。当前通用 `pipeline_execute_workflow` 没有前台
+本入口本身不替代开放的造型判断。当前通用 `run_workflow` 没有前台
 复用参数；不要把后台 resident 称为前台，也不要把一个静态 JSON 当作完整 AI 判断。
 
 ## 稳定判断顺序

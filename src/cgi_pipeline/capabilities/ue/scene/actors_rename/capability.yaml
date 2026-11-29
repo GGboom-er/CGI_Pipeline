@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: Invalid actor or label.}
 recovery: [Use object paths for ambiguous actors; undo if needed.]
-help: {summary: Rename UE actor labels., usage: "execute_api(ue.scene.actors.rename, params={items})", scenario: Apply bounded actor label edits., safety: Undoable editor write.}
+help: {summary: Rename UE actor labels., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Apply bounded actor label edits., safety: Undoable editor write.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor rename and undo.}
 handler: cgi_pipeline.capabilities.ue.scene_core:rename_actors
 implementation: {status: implemented}

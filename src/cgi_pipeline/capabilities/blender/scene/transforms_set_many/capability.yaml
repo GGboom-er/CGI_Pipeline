@@ -27,7 +27,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {BLENDER_SCENE_CORE_OPERATION_FAILED: Invalid transform object space or context.}
 recovery: [Undo the host transaction or restore before values.]
-help: {summary: Set many Blender object transforms without UI operators., usage: "execute_api(blender.scene.transforms.set_many, params={items, space})", scenario: Apply local or world object transforms., safety: Writes transforms and world space composes matrix_world.}
+help: {summary: Set many Blender object transforms without UI operators., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Apply local or world object transforms., safety: Writes transforms and world space composes matrix_world.}
 tests: {contract: tests/test_blender_scene_core_apis.py}
 handler: cgi_pipeline.capabilities.blender.scene_core:set_transforms_many
 implementation: {status: implemented}

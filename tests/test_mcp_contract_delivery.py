@@ -14,14 +14,14 @@ from cgi_pipeline.catalog import capability_help, catalog_version, list_capabili
 from cgi_pipeline.contracts import validate_params
 from cgi_pipeline.paths import REPOSITORY_ROOT
 from cgi_pipeline.server.models import ExecuteApiInput
-from cgi_pipeline.server.tools_operations import register_operation_tools
+from cgi_pipeline.server.tools_scoped import register_scoped_tools
 from cgi_pipeline.server.tools_readonly import register_readonly_tools
 from cgi_pipeline.server.server import PipelineMCP, _build_instructions
 
 
 def make_server():
     mcp = PipelineMCP("contract-test")
-    register_operation_tools(mcp)
+    register_scoped_tools(mcp)
     register_readonly_tools(mcp)
     return mcp
 
@@ -102,51 +102,18 @@ def test_real_mcp_schema_help_execution_and_rejections():
             for args in ({"executor": "unreal"}, {"query": "ue"}, {"surfaces": ["unreal"]}):
                 result = await client.call_tool("list_apis", args, raise_on_error=False)
                 assert result.is_error, (args, result)
-            help_result = await client.call_tool("api_help", {"api_id": "pipeline.session.discover"})
-            template = help_result.data["mcp_call_template"]
-            assert template["requires_binding"] == []
-            arguments = template["arguments"]
-            assert arguments["params"]["params"] == {"dcc": "all"}
-            jsonschema.validate(arguments, tools[template["tool"]])
-            with patch("cgi_pipeline.server.tools_operations._submit_api_to_celery",
-                       return_value={"status": "SUCCESS", "marker": "submission-boundary"}) as submit:
-                result = await client.call_tool(template["tool"], arguments)
-                assert result.data["marker"] == "submission-boundary"
-                assert submit.call_args.args[1]["params"] == {"dcc": "all"}
-                submit.reset_mock()
-                invalid_calls = [
-                    arguments["params"],
-                    {"params": {**arguments["params"], "typo": True}},
-                    {**arguments, "typo": True},
-                ]
-                for invalid in invalid_calls:
-                    result = await client.call_tool("execute_api", invalid, raise_on_error=False)
-                    assert result.is_error, (invalid, result)
-                stale = deepcopy(arguments)
-                stale["params"]["expected_catalog_version"] = "stale"
-                result = await client.call_tool("execute_api", stale, raise_on_error=False)
-                assert result.is_error
-                assert result.structured_content["error_code"] == "CATALOG_VERSION_STALE"
-                submit.assert_not_called()
-
-            # Bind the required UE inputs, then cross the same JSON boundary.
-            # The submission function is replaced, so this never contacts a port.
-            result = await client.call_tool("api_help", {"api_id": "ue.editor.python.execute"})
-            template = result.data["mcp_call_template"]
-            assert {tuple(item["path"]) for item in template["requires_binding"]} == {
-                ("params", "params", "port"), ("params", "params", "code")}
-            arguments = template["arguments"]
-            assert arguments["params"]["params"]["port"] is None
-            arguments["params"]["params"].update(port=1, code="result = 'isolated-test'")
-            jsonschema.validate(arguments, tools[template["tool"]])
-            validate_params(next(spec for spec in list_capabilities()
-                                 if spec["api_id"] == "ue.editor.python.execute"),
-                            arguments["params"]["params"])
-            with patch("cgi_pipeline.server.tools_operations._submit_api_to_celery",
-                       return_value={"status": "SUCCESS"}) as submit:
-                await client.call_tool(template["tool"], arguments)
-                assert submit.call_args.args[0] == "ue.editor.python.execute"
-                assert submit.call_args.args[1]["params"]["port"] == 1
+            for retired in ('execute_api', 'execute_batch', 'pipeline_execute_workflow'):
+                assert retired not in tools
+                assert (await client.call_tool(retired, {}, raise_on_error=False)).is_error
+            help_result = await client.call_tool('api_help', {'api_id': 'pipeline.session.discover'})
+            assert 'compatibility_call_template' not in help_result.data
+            template = help_result.data['mcp_call_template']
+            assert template['tool'] == 'list_sessions'
+            jsonschema.validate(template['arguments'], tools['list_sessions'])
+            stale = await client.call_tool('inspect_scene', {'session_id': 'unused',
+                'call': {'api_id': 'maya.scene.selection.get'}, 'expected_catalog_version': 'stale'},
+                raise_on_error=False)
+            assert stale.structured_content['error_code'] == 'CATALOG_VERSION_STALE'
     asyncio.run(scenario())
 
 
@@ -156,23 +123,21 @@ def test_all_catalog_templates_match_real_public_schema_after_typed_binding():
             tools = {tool.name: tool.inputSchema for tool in await client.list_tools()}
             for spec in list_capabilities():
                 result = await client.call_tool("api_help", {"api_id": spec["api_id"]})
-                template = result.data["mcp_call_template"]
-                arguments = template["arguments"]
-                for binding in template["requires_binding"]:
-                    # Synthetic data is used only for schema checking, never execution.
-                    kind = binding.get("type", "string")
-                    if isinstance(kind, list):
-                        kind = kind[0]
-                    value = binding.get("choices", [None])[0]
-                    if value is None:
-                        value = {"string": "test", "str": "test", "integer": 1,
-                                 "int": 1, "float": 1.0, "number": 1.0, "boolean": True,
-                                 "bool": True, "object": {}, "dict": {}, "array": [], "list": []}[kind]
-                    target = arguments
-                    for name in binding["path"][:-1]:
-                        target = target[name]
-                    target[binding["path"][-1]] = value
-                jsonschema.validate(arguments, tools[template["tool"]])
-                validate_params(spec, arguments["params"]["params"])
-                assert arguments["params"]["expected_catalog_version"] == catalog_version()
+                for template in result.data['scoped_calls']:
+                    arguments = template["arguments"]
+                    for binding in template["requires_binding"]:
+                        # Synthetic data is used only for schema checking, never execution.
+                        kind = binding.get("type", "string")
+                        if isinstance(kind, list):
+                            kind = kind[0]
+                        value = binding.get("choices", [None])[0]
+                        if value is None:
+                            value = {"string": "test", "str": "test", "integer": 1,
+                                     "int": 1, "float": 1.0, "number": 1.0, "boolean": True,
+                                     "bool": True, "object": {}, "dict": {}, "array": [], "list": []}[kind]
+                        target = arguments
+                        for name in binding["path"][:-1]:
+                            target = target[name]
+                        target[binding["path"][-1]] = value
+                    jsonschema.validate(arguments, tools[template["tool"]])
     asyncio.run(scenario())

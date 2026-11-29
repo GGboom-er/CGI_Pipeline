@@ -9,7 +9,7 @@ from cgi_pipeline.core.runtime_pool import RuntimePoolError
 def _execute(params, context, action):
     started = time.perf_counter()
     api_id = str(context.extras.get('_api_id') or f'pipeline.runtime.{action}')
-    version = str(context.extras.get('_api_version') or ('1.0.1' if action == 'release' else '1.0.0'))
+    version = str(context.extras.get('_api_version') or '1.1.0')
     try:
         result = getattr(RuntimeControl(), action)(params)
         result = dict(result)
@@ -30,3 +30,20 @@ def status(params, context):
 
 def release(params, context):
     return _execute(params, context, 'release')
+
+
+def stop(params, context):
+    return _execute(params, context, 'stop')
+
+
+def start(params, context):
+    from cgi_pipeline.core.dcc_factory import start_owned_host
+    started = time.perf_counter()
+    version = str(context.extras.get('_api_version') or '1.0.0')
+    try:
+        result = start_owned_host(params['host'], params.get('uproject'), context.extras.get('workspace_id'))
+    except Exception as exc:
+        return make_api_receipt('pipeline.runtime.start', version, 'ERROR', started,
+                                input_data=dict(params), error_code='RUNTIME_CONTROL_FAILED', error=str(exc))
+    return make_api_receipt('pipeline.runtime.start', version, 'SUCCESS', started,
+                            input_data=dict(params), output=result)

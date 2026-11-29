@@ -86,7 +86,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 根据项目配置解析资产 source tex 文件与 target rig 文件。支持只传资产名自动查服务器最新版本，也支持传入明确文件路径直接透传。
-  usage: execute_api(pipeline.pipeline.resolve_asset_files, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 根据项目配置解析资产 source tex 文件与 target rig 文件。支持只传资产名自动查服务器最新版本，也支持传入明确文件路径直接透传。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

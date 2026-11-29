@@ -61,7 +61,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: Capture an explicit Maya window or viewport PNG, with optional exact target geometry evidence and a hashed original-image observation reference.
-  usage: execute_api(maya.asset.maya_capture_viewport, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: "Resolve exact target identity first. Use an authorized explicit-panel frame if needed, acquire grounding, and open the original PNG. Pixel-pick verifies the observed region before a guarded edit; keep the same camera/frame/display for after-image comparison. Projection alone is not visibility."
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

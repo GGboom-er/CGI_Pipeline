@@ -184,6 +184,8 @@ class McpCallAuditMiddleware(Middleware):
         return await asyncio.shield(task)
 
     async def _owned_call(self, context, call_next):
+        from cgi_pipeline.core.workspace_report import deferred_refresh
+
         with ExitStack() as owned:
             try:
                 owned.enter_context(lifecycle.activity('mcp:' + str(context.message.name)))
@@ -192,6 +194,7 @@ class McpCallAuditMiddleware(Middleware):
                     'status': 'ERROR', 'error_code': exc.code, 'submitted': False,
                     'recovery_hint': 'HTTP frontend is updating; retry after it resumes. No work was submitted.',
                 })
+            owned.enter_context(deferred_refresh(lifecycle.spawn_thread))
             return await self._audited_call(context, call_next)
 
     async def _audited_call(self, context, call_next):

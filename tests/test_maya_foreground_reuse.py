@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from cgi_pipeline.core import run_archive
-from cgi_pipeline.hosts.maya.worker import MayaCommandPortWorker
+from cgi_pipeline.hosts.maya.worker import MayaCommandPortWorker, ForegroundExecutionUnknown
 from cgi_pipeline.server import foreground_client
 
 
@@ -72,8 +72,9 @@ def test_transport_error_is_not_retried_and_connection_is_closed():
         raise EOFError('lost after dispatch')
     conn.modules = {'maya.utils': SimpleNamespace(executeInMainThreadWithResult=fail)}
     worker._conn = conn
-    result = worker.run_api({'api_id': 'test', 'task_id': 'once'})
-    assert result['status'] == 'ERROR'
+    with pytest.raises(ForegroundExecutionUnknown) as raised:
+        worker.run_api({'api_id': 'test', 'task_id': 'once'})
+    assert raised.value.result['status'] == 'NEEDS_ATTENTION'
     assert len(calls) == conn.closes == 1
     assert worker._conn is worker._remote_func is worker._remote_batch_func is None
 

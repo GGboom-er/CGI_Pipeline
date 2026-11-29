@@ -18,7 +18,9 @@ class FakeCmds:
                 "translateX": {"attributeType": "doubleLinear", "keyable": True,
                                "minimum": [-2.0], "softMax": [1.0]},
                 "mode": {"attributeType": "enum", "user_defined": True,
-                         "keyable": True, "listEnum": ["off:on=5:auto"]},
+                         "keyable": True, "listEnum": ["off:on=5:auto"],
+                         "niceName": "Rig Mode", "listDefault": [5],
+                         "channelBox": True, "lock": True},
                 "message": {"attributeType": "message", "writable": False},
                 "outputs": {"attributeType": "typed", "multi": True, "hidden": True},
             },
@@ -60,12 +62,17 @@ class FakeCmds:
                   "softMinExists": "softMin", "softMaxExists": "softMax"}
         if flag in exists:
             return exists[flag] in meta
-        if flag in {"listChildren", "listEnum"}:
+        if flag == "niceName":
+            return meta.get(flag, name)
+        if flag in {"listChildren", "listEnum", "listDefault"}:
             return meta.get(flag)
         return meta[flag]
 
-    def getAttr(self, *_args, **_kwargs):
-        raise AssertionError("Schema discovery must not query values or current data")
+    def getAttr(self, plug, **kwargs):
+        if kwargs not in ({"channelBox": True}, {"lock": True}):
+            raise AssertionError("Schema discovery must not query values or current data")
+        node, name = plug.split(".", 1)
+        return self.attrs[node][name].get(next(iter(kwargs)), False)
 
     def setAttr(self, *_args, **_kwargs):
         raise AssertionError("Schema discovery must not edit the scene")
@@ -91,6 +98,9 @@ def test_discovers_identity_schema_without_values_and_preserves_enum_numbers():
     assert attrs["translate"]["children"] == ["translateX", "translateY"]
     assert attrs["mode"]["enum"] == ["off:on=5:auto"]
     assert attrs["mode"]["user_defined"] is True
+    assert attrs["mode"]["nice_name"] == "Rig Mode"
+    assert attrs["mode"]["default"] == [5]
+    assert attrs["mode"]["channel_box"] is True and attrs["mode"]["locked"] is True
     assert attrs["translateX"]["type"] == "doubleLinear"
     assert attrs["translateX"]["limits"] == {"minimum": [-2.0], "soft_maximum": [1.0]}
     assert attrs["message"]["writable"] is False

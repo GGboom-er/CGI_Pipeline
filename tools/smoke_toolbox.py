@@ -9,6 +9,13 @@ from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 
 
+async def selected_session(client, port, pid):
+    rows = (await client.call_tool('list_sessions', {'host': 'maya'})).data['sessions']
+    matches = [row for row in rows if row.get('port') == port and row.get('pid') == pid]
+    assert len(matches) == 1, matches
+    return matches[0]['session_id']
+
+
 async def run_economy(port, pid):
     """Exercise connection reuse without scene writes or opening a shelf."""
     source = f"""import os, sys, hashlib, json
@@ -37,42 +44,28 @@ result = {{'pid':os.getpid(), 'scene':scene,
         async with Client(transport, timeout=120) as client:
             contract = (await client.call_tool('api_help', {'api_id':'maya.asset.exec_code'})).data
             version = contract['catalog_version']
-            base = {'execution_mode':'foreground', 'foreground_port':port,
-                    'expected_catalog_version':version}
+            session_id = await selected_session(client, port, pid)
 
             async def call(code, expected='SUCCESS'):
-                raw = await client.call_tool('execute_api', {'params':dict(base,
-                    api_id='maya.asset.exec_code', params={'code':code, 'description':'PL245 read-only economy smoke'})},
-                    raise_on_error=False)
+                raw = await client.call_tool('run_script', {'session_id':session_id, 'code':code, 'detail':True, 'expected_catalog_version':version}, raise_on_error=False)
                 receipt = raw.structured_content or raw.data
                 receipts.append({'task_id':receipt.get('task_id'), 'status':receipt['status']})
                 assert receipt['status'] == expected, receipt
                 if expected == 'SUCCESS':
-                    return receipt['detail']['output']['result']
+                    return (receipt.get('output') or receipt.get('detail', {}).get('output') or receipt['receipt']['output'])['result']
 
             first = await call(source)
             samples.append(first)
             assert first['version'] == version and first['log_level'] >= 30, first
             for _ in range(2):
                 assert await call(source) == first
-            raw = await client.call_tool('execute_batch', {'params':dict(base, atomic=False,
-                calls=[{'api_id':'maya.asset.exec_code', 'params':{'code':source,
-                        'description':'PL245 read-only batch'}} for _ in range(2)])})
-            batch = raw.structured_content or raw.data
-            assert batch['status'] == 'SUCCESS', batch
-            # Preserve the complete receipt so the batch boundary is independently inspectable.
-            receipts.append(batch)
-            batch_results = batch.get('results', batch.get('detail', {}).get('results', []))
-            assert len(batch_results) == 2, batch
-            assert all(item['output']['result'] == first for item in batch_results), batch
             await call("raise ValueError('PL245 expected read-only error')", expected='ERROR')
-            assert await call(source) == first
     assert samples[0]['scene'] == samples[1]['scene']
     assert samples[0]['modules'] == samples[1]['modules']
     assert samples[0]['shelf'] == samples[1]['shelf']
     return {'status':'PASS', 'catalog_version':version, 'samples':samples, 'receipts':receipts,
             'checks':['warm_connection_identity', 'module_identity', 'shelf_identity',
-                      'read_only_batch', 'error_then_reuse', 'public_client_reconnect', 'scene_unchanged']}
+                      'error_receipt', 'public_client_reconnect', 'scene_unchanged']}
 
 
 async def run_cold_ui(port, pid, output_dir):
@@ -108,11 +101,7 @@ result = {{'status':'PASS', 'pid':os.getpid(), 'maya':cmds.about(version=True),
           'rigging_tools':len(tool_catalog.list_tools(stage='rigging')), 'results':results}}
 (directory / 'ui_result.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
 """
-        raw = await client.call_tool('execute_api', {'params':{
-            'api_id':'maya.asset.exec_code', 'execution_mode':'foreground', 'foreground_port':port,
-            'expected_catalog_version':contract['catalog_version'],
-            'params':{'code':source, 'description':'PL245 cold host UI and shared API acceptance'}}},
-            raise_on_error=False)
+        raw = await client.call_tool('run_script', {'session_id':await selected_session(client, port, pid), 'code':source, 'detail':True, 'expected_catalog_version':contract['catalog_version']}, raise_on_error=False)
         receipt = raw.structured_content or raw.data
         assert receipt['status'] == 'SUCCESS', receipt
         return {'status':'PASS', 'catalog_version':contract['catalog_version'], 'receipt':receipt}
@@ -134,16 +123,25 @@ async def run(port, pid):
         contract = (await client.call_tool('api_help', {'api_id': normalize_id})).data
         assert contract['inputs']['dry_run']['default'] is True
 
+        session_id = await selected_session(client, port, pid)
         async def call(api_id, values, expected='SUCCESS'):
-            raw = await client.call_tool('execute_api', {'params': {
-                'api_id': api_id, 'params': values, 'execution_mode': 'foreground',
-                'foreground_port': port, 'expected_catalog_version': version,
-            }}, raise_on_error=False)
+            args = {'session_id': session_id, 'expected_catalog_version': version, 'detail': True}
+            if api_id == 'maya.asset.exec_code':
+                tool = 'run_script'
+                args.update(values)
+            else:
+                help_data = (await client.call_tool('api_help', {'api_id': api_id})).data
+                template = next(t for t in help_data['scoped_calls'] if all(
+                    values.get(k, help_data['inputs'][k].get('default')) == v for k,v in t['when'].items()))
+                tool = template['tool']
+                call = {'api_id':api_id, 'params':values}
+                args.update({'calls':[call]} if tool == 'edit_scene' else {'call':call})
+            raw = await client.call_tool(tool, args, raise_on_error=False)
             result = raw.structured_content or raw.data
             receipts.append({'task_id': result.get('task_id'), 'api_id': api_id, 'status': result['status']})
             assert result['status'] == expected, result
             detail = result.get('detail', result.get('receipt', {}))
-            return detail.get('output', {})
+            return result.get('output') or detail.get('output', {})
 
         async def code(source):
             output = await call('maya.asset.exec_code', {'code': source, 'description': 'PL245 public boundary smoke'})

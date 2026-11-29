@@ -35,6 +35,25 @@ def publish(path, rows):
     os.utime(path, ns=(previous + 1000000, previous + 1000000))
 
 
+def test_catalog_version_ignores_installation_path(live_catalog, tmp_path):
+    path, rows = live_catalog
+    other = tmp_path / "another_release" / path.name
+    other.parent.mkdir()
+    other.write_bytes(path.read_bytes())
+
+    first, first_version = catalog._load(path)
+    second, second_version = catalog._load(other)
+
+    api_id = rows[0]["api_id"]
+    assert first[api_id]["source"] == str(path)
+    assert second[api_id]["source"] == str(other)
+    assert first_version == second_version
+
+    rows[0]["version"] = "99.0.0"
+    publish(other, rows)
+    assert catalog._load(other)[1] != first_version
+
+
 @pytest.mark.parametrize("entry", [
     lambda api_id: catalog.list_capabilities(),
     lambda api_id: catalog.page_capabilities(),
@@ -201,7 +220,7 @@ def test_mcp_help_keeps_contract_and_template_version_together(live_catalog, mon
         def __init__(self):
             self.tools = {}
 
-        def tool(self, *, name, annotations):
+        def tool(self, *, name, annotations, **metadata):
             def register(function):
                 self.tools[name] = function
                 return function
@@ -226,7 +245,8 @@ def test_mcp_help_keeps_contract_and_template_version_together(live_catalog, mon
 
     assert result["help"]["summary"] == rows[0]["help"]["summary"]
     assert result["catalog_version"] == previous
-    assert result["mcp_call_template"]["arguments"]["params"]["expected_catalog_version"] == previous
+    assert "compatibility_call_template" not in result
+    assert result["scoped_calls"]
     assert catalog.catalog_version() != previous
 
 

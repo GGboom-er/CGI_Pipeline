@@ -2021,7 +2021,7 @@
         // ════════════ 取消任务 ════════════
         let _currentTaskId = null;
 
-        function showExecState(running, taskId) {
+        function showExecState(running, taskId, taskTitle) {
             _currentTaskId = running ? taskId : null;
             const btnExec = document.getElementById('btn-exec');
             const btnStop = document.getElementById('btn-stop');
@@ -2029,7 +2029,7 @@
             if (running) {
                 btnExec.disabled = true; btnExec.style.opacity = '0.5';
                 btnStop.classList.add('visible');
-                badge.textContent = '执行中...'; badge.classList.add('visible');
+                badge.textContent = taskTitle ? `${taskTitle} · 执行中` : '执行中...'; badge.classList.add('visible');
                 // 隐藏引导
                 const guide = document.getElementById('canvas-guide');
                 if (guide) guide.classList.add('hidden');
@@ -2073,10 +2073,16 @@
             else fill.style.background = '#3498db';
         }
 
+        function taskText(value) {
+            const node = document.createElement('span');
+            node.textContent = value;
+            return node.innerHTML;
+        }
+
         // 状态码 → 人类可读中文
         function humanStatus(d) {
             const s = d.status || '';
-            const sk = d.api_id || '';
+            const sk = d.step_title || d.api_id || '';
             const step = d.step ?? -1;
             const total = d.total_steps ?? 0;
             const stepLabel = total > 0 ? `(${step + 1}/${total})` : '';
@@ -2093,6 +2099,10 @@
                 }
                 case 'STEP_ERROR': return `❌ ${stepLabel} 失败: ${sk} — ${(d.detail || '').slice(0, 100)}`;
                 case 'CHAIN_SUCCESS': return `🎉 全部完成！共 ${total} 步`;
+                case 'WORKFLOW_STARTED': return `开始执行 ${d.operation_title || '工作流'}`;
+                case 'WORKFLOW_SUCCESS': return `${d.operation_title || '工作流'}已完成`;
+                case 'WORKFLOW_SUCCESS_WITH_WARNINGS': return `${d.operation_title || '工作流'}已完成，请查看报告中的警告`;
+                case 'PARTIAL': return `${d.operation_title || '工作流'}部分完成，请检查报告`;
                 case 'CHAIN_ERROR': return `❌ 链执行失败: ${(d.detail || '').slice(0, 100)}`;
                 case 'CHAIN_ABORTED': {
                     const sk = d.api_id || '';
@@ -2127,7 +2137,7 @@
                         const msg = humanStatus(entry);
                         const level = status.includes('ERROR') || status.includes('ABORTED') ? 'error'
                             : status.includes('SUCCESS') ? 'success' : 'info';
-                        log(level, msg);
+                        log(level, taskText(msg));
 
                         // 更新节点状态
                         if (status === 'CHAIN_STARTED' || status === 'CHAIN_OPEN_FILE') {
@@ -2260,9 +2270,10 @@
         async function loadPresets() {
             workflowPresets = createWorkflowPresets({ getEditor: () => editor, log,
                 submitted(result, steps, payload) {
-                    log('success', `已提交正式工作流 ${result.task_id}（${steps.length} 步）`);
+                    const title = result.operation_title || '已登记工作流';
+                    log('success', taskText(`已提交 ${title}（${steps.length} 步）`));
                     totalSteps = steps.length; setProgress(0);
-                    showExecState(true, result.task_id);
+                    showExecState(true, result.task_id, title);
                     pollTask(result.task_id, steps, payload.source_path || '', payload.asset_name || 'workflow');
                 } });
             await workflowPresets.init();
@@ -2360,7 +2371,7 @@
                     return `<div class="task-card ${cardCls}" onclick="this.classList.toggle('open')">
                         <div class="task-card-header">
                             <div>
-                                <div class="tc-title">${icon} ${isChain ? '链式执行' : t.api_id} <span class="badge ${t.status}" style="margin-left:6px">${t.status}</span></div>
+                                <div class="tc-title">${icon} ${taskText(t.operation_title || (isChain ? '链式执行' : t.api_id))} <span class="badge ${t.status}" style="margin-left:6px">${t.status}</span></div>
                                 <div class="tc-meta">${t.task_id} · ${time}</div>
                             </div>
                         </div>

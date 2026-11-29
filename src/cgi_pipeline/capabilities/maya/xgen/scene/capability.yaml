@@ -27,7 +27,7 @@ errors: {XGEN_OPERATION_FAILED: Invalid input or unavailable package; see error.
 recovery: [Read error and inspect current scene before retrying., "record and rebuild use Maya undo; file export rejects existing outputs."]
 help:
   summary: "scene using the same core as the XGen desktop tool."
-  usage: "execute_api(maya.xgen.scene, params={...})"
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: XGen curve structure preparation and final hair cache publishing.
   safety: "Explicit selected scope. Original records and existing export roots/files are never overwritten."
 tests: {contract: tests/test_xgen_api.py, smoke: PL227 Maya foreground structure roundtrip.}

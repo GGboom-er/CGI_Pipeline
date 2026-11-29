@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from filelock import FileLock
 from cgi_pipeline.core import run_archive, workspace
+from cgi_pipeline.core.workspace_storage import namespace_key
 from cgi_pipeline.core import workspace_activity_probe as probe
 from cgi_pipeline.core.workspace_activity import validate_activity, check_ttl
 from cgi_pipeline.core.workspace_adoption_evidence import (digest_file, file_bytes, inventory, local_chain, local_stat, read_sealed)
@@ -43,8 +44,8 @@ def _exclusive(path, value):
 
 def _root(project, business, *, exists=True):
     workspace._validate_id(business)
-    if (not isinstance(project, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}', project)
-            or run_archive._safe_segment(business) != business):
+    workspace.workspace_project({'workspace_project': project})
+    if run_archive._safe_segment(business) != business:
         refuse('IDENTITY_INVALID', 'Unnormalized storage identity is required.')
     path = run_archive.PROJECT_ROOT / 'projects' / project / business
     local_chain(path if exists else path.parent)
@@ -63,7 +64,7 @@ def workspace_fence(project, business):
     base = run_archive.PROJECT_ROOT / 'projects'
     base.mkdir(parents=True, exist_ok=True)
     local_chain(base)
-    path = base / f'.workspace_{project}_{business}.lock'
+    path = base / f'.workspace_{namespace_key(project)}_{business}.lock'
     if path.is_symlink():
         refuse('PATH_INVALID', 'Relocation fence cannot redirect.')
     with FileLock(str(path), timeout=30):
@@ -73,7 +74,7 @@ def workspace_fence(project, business):
 def _route_path(project, business):
     workspace._validate_id(business)
     workspace.workspace_project({'workspace_project': project})
-    return run_archive.PROJECT_ROOT / 'projects' / f'.relocation_{project}_{business}.json'
+    return run_archive.PROJECT_ROOT / 'projects' / f'.relocation_{namespace_key(project)}_{business}.json'
 
 
 def needs_workspace_fence(payload, kind, foreground):
@@ -81,9 +82,14 @@ def needs_workspace_fence(payload, kind, foreground):
         return False
     if workspace.audit_only_operation(payload, kind):
         return False
-    # There cannot be an existing migratable source when projects is absent.
-    # Keep target-validation failures and unknown-ID reads free of allocation.
-    return (run_archive.PROJECT_ROOT / 'projects').exists()
+    if (run_archive.PROJECT_ROOT / 'projects').exists():
+        return True
+    # First allocation also needs the fence: otherwise simultaneous business
+    # submissions can each initialize and replace the same run_state.json.
+    # Invalid/targetless read requests still create no project directory.
+    calls = workspace._operation_contracts(payload, kind)
+    return bool(payload.get('business_task_id') and not payload.get('workspace_id') and
+                (payload.get('source_path') or payload.get('scene_action') == 'open' or not calls))
 
 
 def _identity(state):

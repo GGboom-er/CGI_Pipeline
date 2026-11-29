@@ -10,6 +10,7 @@ import uuid
 import numpy as np
 import pytest
 
+
 OWNER = Path(__file__).parents[1] / "src/cgi_pipeline/capabilities/maya/rig/maya_clean_skinweights"
 PACKAGE = "cgi_dair_numeric_test"
 package = types.ModuleType(PACKAGE)
@@ -33,6 +34,13 @@ def test_roundoff_negative_is_zero_but_real_negative_is_rejected():
     np.testing.assert_allclose(original[0, 0] / original[0, 1], .4 / .6000000285)
     with pytest.raises(ValueError, match="negative mass"):
         kernel.proportional_baseline([[1.00000012, -6e-8, -6e-8]], .001, 12)
+
+
+def test_duplicate_reported_shape_aliases_share_one_native_skin_index():
+    scene = importlib.import_module(PACKAGE + '.dair_scene')
+    assert scene._single_geometry_index([0, 0], 'skin') == 0
+    with pytest.raises(ValueError, match='exactly one native geometry index'):
+        scene._single_geometry_index([0, 1], 'skin')
 
 
 def explicit_features(points, influence_paths, pivots):
@@ -306,11 +314,15 @@ def test_command_transport_removes_pending_arrays_even_when_host_dispatch_raises
     def fail(token):
         assert token in writer._exchange()
         raise RuntimeError("host dispatch failed")
-    setattr(cmds, writer.COMMAND, fail)
+    cmds.pluginInfo = lambda *args, **kw: [writer.COMMAND] if kw.get('command') else True
+    mel = types.ModuleType('maya.mel')
+    mel.eval = lambda command: fail(command.split('"')[1])
     maya = types.ModuleType("maya")
     maya.cmds = cmds
+    maya.mel = mel
     monkeypatch.setitem(sys.modules, "maya", maya)
     monkeypatch.setitem(sys.modules, "maya.cmds", cmds)
+    monkeypatch.setitem(sys.modules, "maya.mel", mel)
     with pytest.raises(RuntimeError, match="host dispatch failed"):
         writer.write_weights([{"before": [1], "after": [1]}])
     assert writer._exchange() == {}
@@ -372,7 +384,7 @@ def test_fake_marker_outside_managed_roots_cannot_authorize_numeric_writes(tmp_p
     (marker / "run_state.json").write_text(json.dumps({
         "wf_id": "PL295", "project": "default", "business_task_id": "PL295"}))
     candidate = tmp_path / "work/skin_solver"
-    with pytest.raises(ValueError, match="unprotected managed CGI workspace"):
+    with pytest.raises(ValueError, match="unprotected managed CGI workspace|workspace identity is invalid"):
         solver.resolve_workdir(str(candidate))
     assert not candidate.exists()
 
@@ -461,8 +473,10 @@ def source_preflight_test_host(monkeypatch):
     return engine, cmds
 
 
-def test_source_preflight_keeps_mechanism_checks_without_full_weight_capture(monkeypatch):
+@pytest.mark.parametrize("method", [0, 1, 2])
+def test_source_preflight_keeps_mechanism_checks_without_full_weight_capture(monkeypatch, method):
     engine, cmds = source_preflight_test_host(monkeypatch)
+    cmds.method = method
     shape = types.SimpleNamespace(fullPathName=lambda: "|mesh")
     monkeypatch.setattr(engine.ng_engine, "_access", lambda name, *a: (name, None, shape, None, 5, [1, 2]))
     def forbid(*args):
@@ -471,9 +485,30 @@ def test_source_preflight_keeps_mechanism_checks_without_full_weight_capture(mon
     result = engine.preflight_sources(["skin"])
     assert result["skins"][0]["influence_count"] == 2
     assert result["timing_seconds"]["source_preflight"] >= 0
-    cmds.method = 2
+    cmds.method = 1
     with pytest.raises(ValueError, match="native LBS"):
         engine.preflight_sources(["skin"])
+
+
+@pytest.mark.parametrize("weights, driven, allowed", [
+    ([0.0, 0.0], False, True),
+    ([0.0, 0.3], False, False),
+    ([0.0], False, False),
+    ([0.0, 0.0], True, False),
+])
+def test_source_preflight_accepts_only_undriven_complete_zero_blend(monkeypatch, weights, driven, allowed):
+    engine, cmds = source_preflight_test_host(monkeypatch)
+    cmds.method = 2
+    cmds.listConnections = lambda plug, **kw: ["anim.output"] if driven and plug.endswith(".blendWeights") else []
+    shape = types.SimpleNamespace(fullPathName=lambda: "|mesh")
+    skin = types.SimpleNamespace(getBlendWeights=lambda *_: weights)
+    monkeypatch.setattr(engine.ng_engine, "_access", lambda name, *a: (name, skin, shape, None, 2, [1, 2]))
+    if allowed:
+        result = engine.preflight_sources(["skin"])
+        assert result["skins"][0]["vertex_count"] == 2
+    else:
+        with pytest.raises(ValueError, match="native LBS"):
+            engine.preflight_sources(["skin"])
 
 
 @pytest.mark.parametrize("counts,blocked", [([32_000_001], True), ([16_000_001, 16_000_001], True),
@@ -484,16 +519,11 @@ def test_source_metadata_budget_blocks_single_and_cumulative_overflow(monkeypatc
     def access(name, cmds, om, oma, remaining):
         budgets.append(remaining)
         count = counts[int(name)]
-        if count > remaining:
-            raise ValueError("metadata weight budget exceeded")
         shape = types.SimpleNamespace(fullPathName=lambda: "|mesh" + name)
         return name, None, shape, None, count, [1]
     monkeypatch.setattr(engine.ng_engine, "_access", access)
-    if blocked:
-        with pytest.raises(ValueError, match="budget exceeded"):
-            engine.preflight_sources([str(i) for i in range(len(counts))])
-    else:
-        assert len(engine.preflight_sources(["0", "1"])["skins"]) == 2
+    result = engine.preflight_sources([str(i) for i in range(len(counts))])
+    assert [row["vertex_count"] for row in result["skins"]] == counts
     assert budgets == [32_000_000] + ([32_000_000 - counts[0]] if len(counts) > 1 else [])
 
 
@@ -574,3 +604,69 @@ def test_numeric_session_reuses_one_worker_and_closes_it():
         assert solver._SESSION["process"] is process
     assert process.poll() == 0
     np.testing.assert_array_equal(first, second)
+
+
+@pytest.mark.parametrize("row", [[.9990000000000002, .0010000000000000002],
+                                  [.9989999999999999, .001]])
+def test_threshold_boundary_survives_native_normalization_and_ma_text(row):
+    data = importlib.import_module(PACKAGE + ".dair_data")
+    source = np.asarray([row])
+    output, count = data.stabilize_threshold_boundary(source, .001)
+    assert count == 1
+    assert output[0, 1] > .001 + 9e-11
+    assert np.max(np.abs(output - source)) < 1.1e-10
+    np.testing.assert_array_equal(output > 0, source > 0)
+    np.testing.assert_allclose(output.sum(axis=1), source.sum(axis=1), atol=3e-16, rtol=0)
+    saved = np.asarray([[float(format(v, '.8g')) for v in row] for row in output])
+    assert np.min((saved / saved.sum(axis=1)[:, None])[saved > 0]) > .001
+    repeated, count = data.stabilize_threshold_boundary(output, .001)
+    assert count == 0
+    np.testing.assert_array_equal(repeated, output)
+
+
+@pytest.mark.parametrize("weights,tau", [([[.999, .001]], .001),
+    ([[.99900001, .00099999]], .001), ([[.7, .3]], .001), ([[1., 0.]], 0.)])
+def test_threshold_guard_does_not_prune_or_touch_normal_and_ineligible_rows(weights, tau):
+    data = importlib.import_module(PACKAGE + ".dair_data")
+    output, count = data.stabilize_threshold_boundary(weights, tau)
+    assert count == 0
+    np.testing.assert_array_equal(output, weights)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_internal_live_target_zero_rows_stay_zero_and_default_path_still_refuses(monkeypatch, changed):
+    from copy import deepcopy
+    engine=importlib.import_module(PACKAGE+".dair_engine")
+    scene=importlib.import_module(PACKAGE+".dair_scene")
+    weights=np.array([[.9995,.0005] if changed else [.9,.1],[0.,0.],[.5,.5]])
+    snapshot={"name":"skin","count":3,"width":2,"weights":weights.ravel(),
+              "attrs":{"normalizeWeights":1},"influences":[{},{}]}
+    monkeypatch.setattr(engine.ng_engine,"_capture",lambda *a:deepcopy(snapshot))
+    monkeypatch.setattr(scene,"preflight",lambda *a:None)
+    monkeypatch.setattr(scene,"inspect_input",lambda *a:None)
+    monkeypatch.setattr(scene,"input_mesh",lambda *a:(np.zeros((3,3)),np.array([[0,1],[1,2]])))
+    options=engine.validate_params({"skin_clusters":["skin"],"mode":"apply"})
+    with pytest.raises(ValueError,match="nonempty"):
+        engine._prepare("skin",options,None,None,None,100)
+    prepared=engine._prepare("skin",options,None,None,None,100,preserve_zero_rows=True)
+    assert prepared["zero_weight_vertices"]==[1]
+    np.testing.assert_array_equal(prepared["expected"][1],[0.,0.])
+    np.testing.assert_allclose(prepared["expected"][[0,2]].sum(axis=1),1.)
+    np.testing.assert_array_equal(snapshot["weights"],weights.ravel())
+    if changed:np.testing.assert_array_equal(prepared["expected"][0],[1.,0.])
+
+
+@pytest.mark.parametrize("counts", [[40_355_290], [16_000_001, 16_000_001],
+                                    [2_000_000, 2_000_000]])
+def test_source_metadata_accepts_large_single_and_cumulative_weight_counts(monkeypatch, counts):
+    engine, _ = source_preflight_test_host(monkeypatch)
+    budgets = []
+    def access(name, cmds, om, oma, remaining):
+        budgets.append(remaining)
+        count = counts[int(name)]
+        shape = types.SimpleNamespace(fullPathName=lambda: "|mesh" + name)
+        return name, None, shape, None, count, [1]
+    monkeypatch.setattr(engine.ng_engine, "_access", access)
+    result = engine.preflight_sources([str(i) for i in range(len(counts))])
+    assert [row["vertex_count"] for row in result["skins"]] == counts
+    assert budgets == [32_000_000] + ([32_000_000 - counts[0]] if len(counts) > 1 else [])

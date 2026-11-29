@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+
+from cgi_pipeline.core.workspace_storage import validate_namespace
+from cgi_pipeline.server.receipt_contract import KEY_HELP, KEY_PATTERN
 
 
 MAX_BATCH_CALLS = 100
@@ -13,8 +16,8 @@ MAX_BATCH_CALLS = 100
 class WorkspaceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workspace_project: Optional[str] = Field(default=None, min_length=1, max_length=80,
-        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$",
-        description="Workspace storage namespace, independent of business project rules. Use default for a task sandbox; omitted preserves the existing project-based layout.")
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)?$",
+        description="Workspace storage namespace, independent of business rules: project or project/flow, for example ysj/proxyRig. Reuse the recorded binding; unclassified tasks use default. Omitted preserves the existing project-based layout.")
     workspace_id: Optional[str] = Field(default=None, min_length=1, description="Reuse the returned workspace_id with its recorded storage namespace in workspace_project; project continues to select business rules.")
     business_task_id: Optional[str] = Field(
         default=None,
@@ -22,18 +25,43 @@ class WorkspaceInput(BaseModel):
         max_length=128,
         pattern=r"^[A-Za-z0-9_-]+$",
         description=(
-            "Stable external task id, such as PL251. The first call creates "
-            "projects/{workspace_project}/{business_task_id}; omitted workspace_project uses project. Later calls reuse the same storage identity."
+            "Stable external task id such as PL251. In a hosted workflow, use the verified work order in "
+            "the list_workflows template. Legacy allocation creates the workspace on first use when authorized. "
+            "Subsequent calls reuse the recorded storage identity."
         ),
     )
+    @field_validator('workspace_project')
+    @classmethod
+    def validate_storage_namespace(cls, value):
+        return validate_namespace(value) if value is not None else None
+
     scene_action: Literal['continue', 'open'] = Field(default='continue', description="continue reuses the live scene without staging/opening/replaying APIs. open explicitly initializes/replaces the background scene from source_path (empty means new scene). Lost scenes require explicit open.")
 
 
 class TaskQueryInput(BaseModel):
     """Recover one previously submitted CGI task."""
 
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    task_id: str = Field(..., min_length=1, description="Task id returned by execute_api or pipeline_execute_workflow.")
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid",
+        json_schema_extra={"oneOf": [
+            {"required": ["task_id"], "properties": {"task_id": {"type": "string"}, "operation_key": {"type": "null"}}},
+            {"required": ["operation_key"], "properties": {"task_id": {"type": "null"}, "operation_key": {"type": "string"}}},
+        ]},
+    )
+    task_id: str | None = Field(default=None, min_length=1, description="Original CGI task id. Supply exactly one of task_id or operation_key.")
+    operation_key: str | None = Field(
+        default=None,
+        pattern=KEY_PATTERN,
+        description="Original CGI save/workflow key, usually cgi-. Legacy unprefixed CGI keys still work. Brain keys belong to Brain.",
+    )
+
+    @model_validator(mode="after")
+    def one_identity(self):
+        if (self.task_id is None) == (self.operation_key is None):
+            raise ValueError("Supply exactly one of task_id or operation_key")
+        return self
+
     wait_sec: Optional[int] = Field(default=None, ge=0, description="Seconds to wait server-side for a terminal state; omitted or larger values use the client-safe cap (CGI_MCP_MAX_WAIT_SEC, default 110). 0 returns the current state at once.")
     detail: bool = Field(default=False, description="False returns a summary of at most 4 KiB (status, artifacts, errors, small output fields, receipt_ref); True returns the full receipt.")
 
@@ -41,6 +69,8 @@ class TaskQueryInput(BaseModel):
 class ExecuteApiInput(WorkspaceInput):
     """Execute one deterministic API from the manifest catalog."""
 
+    _session_ref: dict | None = PrivateAttr(default=None)
+    operation_key: str | None = Field(default=None, pattern=KEY_PATTERN, description=KEY_HELP)
     model_config = ConfigDict(str_strip_whitespace=True)
     api_id: str = Field(..., min_length=1, description="Catalog API id returned by list_apis.")
     expected_catalog_version: Optional[str] = Field(
@@ -67,6 +97,7 @@ class ExecuteWorkflowInput(WorkspaceInput):
     """Run one registered API composition."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
+    operation_key: str | None = Field(default=None, pattern=KEY_PATTERN, description=KEY_HELP)
     workflow_id: str = Field(..., min_length=1, description="Registered workflow id from list_workflows.")
     source_path: str = Field(default="", description="Optional source scene path.")
     project: str = Field(default="default", description="Project configuration key.")
@@ -80,6 +111,7 @@ class ExecuteWorkflowInput(WorkspaceInput):
 
 class ExecuteBatchInput(WorkspaceInput):
     """Execute literal API calls in one DCC session/IPC boundary."""
+    _session_ref: dict | None = PrivateAttr(default=None)
     model_config = ConfigDict(str_strip_whitespace=True)
     calls: list[dict] = Field(
         ...,

@@ -43,7 +43,7 @@ ALIASES: dict[str, set[str]] = {
         "list_connections", "connections_list", "connections_get", "connections_history", "get_material_connections", "list_history",
     },
     "maya.scene.graph.snapshot_bounded": {"scene_inspect", "query_scene_topology"},
-    "maya.scene.graph.validate_delta": {"scene_assert", "scene_validate", "scene_review"},
+    "pipeline.graph.validate_delta": {"scene_assert", "scene_validate", "scene_review"},
     "maya.scene.hierarchy.edit_many": {"parent_object", "nodes_parent", "group_objects", "organize_objects"},
     "maya.scene.nodes.create": {"create_node", "nodes_create", "create_locator", "create_camera", "camera_create", "maya_create_camera"},
     "maya.scene.nodes.delete": {"delete_node", "delete_objects", "delete_object", "nodes_delete"},

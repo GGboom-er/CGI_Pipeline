@@ -83,9 +83,7 @@ raise RuntimeError('Expected kill checkpoint did not run')
         from test_mcp_contract_delivery import make_server
         async def through_public_model():
             async with Client(make_server()) as client:
-                response = await client.call_tool('execute_api', {'params': dict(api_id=move.API_ID,
-                    project='ysj', workspace_project='default', workspace_id='MAINT', business_task_id='MAINT',
-                    execution_mode='background', params=params)}, raise_on_error=False)
+                response = await client.call_tool('recover_relocation', {'workspace': dict(project='ysj', workspace_project='default', workspace_id='MAINT', business_task_id='MAINT'), 'detail': True, 'params': params}, raise_on_error=False)
                 assert response.structured_content['status'] == 'SUCCESS', response.structured_content
                 return response.structured_content
         recovered = asyncio.run(through_public_model())

@@ -63,7 +63,7 @@ def _read_task_list():
         try:
             entries = read_entries(f)
             if entries:
-                latest = task_state(entries)
+                latest = _display_task_state(entries)
                 tasks.append({
                     'task_id': latest.get('task_id', f.stem),
                     'api_id': latest.get('api_id', ''),
@@ -72,11 +72,29 @@ def _read_task_list():
                     'attempt': latest.get('attempt', 0),
                     'timestamp': latest.get('ts', 0),
                     'entries_count': len(entries),
+                    **_task_title(entries),
                 })
         except Exception:
             continue
 
     return {'tasks': tasks, 'total': len(tasks)}
+
+
+def _task_title(entries):
+    title = next((entry['operation_title'] for entry in reversed(entries) if entry.get('operation_title')), '')
+    return {'operation_title': title} if title else {}
+
+
+def _display_task_state(entries):
+    from cgi_pipeline.core.workflow_runtime import attach_progress
+
+    state = task_state(entries)
+    if not any(row.get('workflow_id') or str(row.get('task_id') or '').startswith('wf-') for row in entries):
+        return state
+    link = {}
+    for entry in entries:
+        link.update({key: entry[key] for key in ('run_dir', 'workspace_id', 'business_task_id') if key in entry})
+    return attach_progress({**link, **state})
 
 
 # ── API：获取单个任务详情 ──
@@ -87,7 +105,7 @@ async def get_task_detail(task_id: str):
         return {'error': f'Task {task_id} not found'}
 
     entries = read_entries(audit_file)
-    return {'task_id': task_id, 'entries': entries, **task_state(entries)}
+    return {'task_id': task_id, 'entries': entries, **_display_task_state(entries), **_task_title(entries)}
 
 
 # ── API：获取 API 列表 ──
@@ -362,49 +380,38 @@ async def event_stream(request: Request):
     """SSE 实时推送审计事件（行增量追踪）"""
     async def generate():
         # 记录每个文件的已读行数，而非仅记录文件名是否出现
-        seen_lines = {}  # {filename: line_count}
-        if AUDIT_DIR.exists():
-            for f in AUDIT_DIR.iterdir():
-                if f.suffix == '.json':
-                    try:
-                        line_count = len(f.read_text(encoding='utf-8').strip().split('\n'))
-                        seen_lines[f.name] = line_count
-                    except Exception:
-                        seen_lines[f.name] = 0
+        seen_lines = {}  # {audit path: parsed entry count}
+        for path in find_audit_files(AUDIT_DIR).values():
+            try:
+                seen_lines[path] = len(read_entries(path))
+            except OSError:
+                continue
 
         while True:
             if await request.is_disconnected():
                 break
 
-            if AUDIT_DIR.exists():
-                for fpath in sorted(AUDIT_DIR.iterdir()):
-                    if fpath.suffix != '.json':
-                        continue
-                    fname = fpath.name
-                    try:
-                        lines = fpath.read_text(encoding='utf-8').strip().split('\n')
-                        current_count = len(lines)
-                        prev_count = seen_lines.get(fname, 0)
-
-                        if current_count > prev_count:
-                            # 推送所有新增行
-                            new_lines = lines[prev_count:]
-                            for line_str in new_lines:
-                                try:
-                                    entry = json.loads(line_str)
-                                    event_data = json.dumps({
-                                        'task_id': entry.get('task_id', ''),
-                                        'api_id': entry.get('api_id', ''),
-                                        'status': entry.get('status', ''),
-                                        'timestamp': entry.get('ts', 0),
-                                        'detail': str(entry.get('detail', ''))[:200],
-                                    })
-                                    yield f'data: {event_data}\n\n'
-                                except (json.JSONDecodeError, Exception):
-                                    pass
-                            seen_lines[fname] = current_count
-                    except Exception:
-                        pass
+            for path in find_audit_files(AUDIT_DIR).values():
+                try:
+                    entries = read_entries(path)
+                except OSError:
+                    continue
+                previous = seen_lines.get(path, 0)
+                seen_lines[path] = len(entries)
+                title = _task_title(entries)
+                new = entries[previous:]
+                state = _display_task_state(entries) if new else {}
+                for offset, entry in enumerate(new):
+                    event_data = json.dumps({
+                        'task_id': entry.get('task_id', path.stem),
+                        'api_id': entry.get('api_id', ''),
+                        'status': state['status'] if offset == len(new) - 1 else entry.get('status', ''),
+                        'timestamp': entry.get('ts', 0),
+                        'detail': str(entry.get('detail', ''))[:200],
+                        **title,
+                        **({'step_title': entry['step_title']} if entry.get('step_title') else {}),
+                    }, ensure_ascii=False)
+                    yield f'data: {event_data}\n\n'
 
             await _async_sleep(2)
 
@@ -524,6 +531,7 @@ async def poll_task(task_id: str, request: Request):
         timeout = 300  # 5 分钟超时
         start = time.time()
         seen_count = 0  # 已发送过的 entry 数量
+        previous_state = None
 
         while time.time() - start < timeout:
             if await request.is_disconnected():
@@ -535,9 +543,15 @@ async def poll_task(task_id: str, request: Request):
 
                 # 只发送新的条目
                 new_entries = entries[seen_count:]
+                if entries:
+                    state = _display_task_state(entries)
+                    current_state = (state['status'], state['terminal'])
+                    if not new_entries and current_state != previous_state:
+                        new_entries = [entries[-1]]  # Runtime cleanup may settle without another audit append.
+                    previous_state = current_state
                 if new_entries:
                     seen_count = len(entries)
-                    state = task_state(entries)
+                    title = _task_title(entries)
                     for offset, entry in enumerate(new_entries):
                         event_data = json.dumps({
                             'task_id': task_id,
@@ -545,6 +559,8 @@ async def poll_task(task_id: str, request: Request):
                             'successful': state['terminal'] and state['status'] in SUCCESS_STATUSES,
                             'status': state['status'] if offset == len(new_entries) - 1 else entry.get('status', 'STARTED'),
                             'api_id': entry.get('api_id', ''),
+                            **title,
+                            **({'step_title': entry['step_title']} if entry.get('step_title') else {}),
                             'detail': str(entry.get('detail', ''))[:500],
                             'timestamp': entry.get('ts', 0),
                             'step': entry.get('step', -1),

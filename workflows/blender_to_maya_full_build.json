@@ -3,7 +3,7 @@
   "status": "active",
   "runtime_lifecycle": "temporary",
   "name": "Blender 导出 → Maya PyAlembic 构建 + 材质赋予",
-  "description": "从Blender构建Maya并保存。pack_textures=false保留服务器贴图；true时由完整工作流收集贴图、赋材、保存，最后自动生成单资产ZIP，包内只含Maya和对应贴图。",
+  "description": "纯API流程，转换后保存Maya。pack_textures为完整资产打包选项：先按texMaster_1k目录是否存在选贴图，复制到输出sourceimages并让后续赋材引用复制路径，保存Maya后生成单资产ZIP。不开打包为5步，开启为7个内部调用；贴图复制不是独立用户选项。调用方仅启动并简报产物路径。",
   "parameters": {
     "pack_textures": {"type": "boolean", "default": false, "description": "收集贴图并使用改写材质，保存后自动打包本资产Maya和贴图。"}
   },

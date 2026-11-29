@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 from pathlib import Path
+from filelock import FileLock
 
 from cgi_pipeline.core import dcc_factory, workspace
 from cgi_pipeline.core.workspace import WorkspaceError, get_scene_binding, record_scene_binding
@@ -77,6 +78,18 @@ def _same_contents(source: Path, target: Path) -> bool:
 
 
 def _stage(source_path: str, run_dir: Path) -> tuple[str, bool]:
+    # Snapshot names and staged_origins.json share a registry. Protect this
+    # specific transaction, without holding workspace metadata or DCC locks.
+    info = run_dir / '.info'
+    lock = info / 'staging.lock'
+    if info.is_symlink() or lock.is_symlink():
+        raise WorkspaceError('WORKSPACE_STAGE_FAILED', 'Staging metadata cannot redirect.')
+    info.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(lock), timeout=30):
+        return _stage_locked(source_path, run_dir)
+
+
+def _stage_locked(source_path: str, run_dir: Path) -> tuple[str, bool]:
     source = Path(source_path).resolve()
     if not source.is_file():
         raise WorkspaceError('WORKSPACE_SOURCE_MISSING', f'Source file not found: {source}')

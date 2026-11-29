@@ -30,7 +30,7 @@ errors: {MAYA_RIG_FRAMEWORK_INSPECT_FAILED: "Invalid roots, bounds, or Maya cont
 recovery: [Use existing long-path roots and reduce max_nodes or max_depth.]
 help:
   summary: Detect known Maya rig frameworks and return a deterministic bounded rig snapshot.
-  usage: "execute_api(maya.rig.framework.inspect, params={roots, max_nodes, max_depth})"
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Identify framework evidence and compare stable rig hierarchy snapshots.
   safety: Read-only, bounded, and deterministic; candidate evidence is not treated as authoritative framework ownership.
 tests: {contract: tests/test_maya_rig_p1_batch2.py, smoke: Maya 2025.3 foreground read-only snapshot.}

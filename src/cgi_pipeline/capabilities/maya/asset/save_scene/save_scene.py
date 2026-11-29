@@ -38,7 +38,15 @@ def execute(payload: dict) -> dict:
     t0 = time.time()
 
     current_scene = cmds.file(query=True, sceneName=True) or ''
+    source_modified = bool(cmds.file(query=True, modified=True))
     scene_name = os.path.basename(current_scene or save_path or 'untitled')
+
+    action = params.get('action', 'save')
+    if action == 'snapshot':
+        from .snapshot import export_snapshot
+        return export_snapshot(cmds, save_path, REPOSITORY_ROOT, t0)
+    if action != 'save':
+        return make_receipt('save_scene', 'ERROR', t0, error='action must be save or snapshot')
 
     if not current_scene and not save_path:
         return make_receipt(
@@ -114,6 +122,10 @@ def execute(payload: dict) -> dict:
             # 5. 执行重命名和保存
             cmds.file(rename=final_save_path)
             cmds.file(save=True, type=file_type)
+            actual = cmds.file(query=True, sceneName=True) or ''
+            if (os.path.normcase(os.path.abspath(actual)) != os.path.normcase(os.path.abspath(final_save_path))
+                    or not os.path.isfile(final_save_path) or not os.path.getsize(final_save_path)):
+                raise RuntimeError('Saved scene path/file readback failed')
 
         receipt = make_receipt(
             'save_scene', 'SUCCESS', t0,
@@ -125,8 +137,18 @@ def execute(payload: dict) -> dict:
 
     except Exception as e:
         error_detail = str(e)
+        if current_scene:
+            try:
+                if (cmds.file(query=True, sceneName=True) or '') != current_scene:
+                    cmds.file(rename=current_scene)
+                if bool(cmds.file(query=True, modified=True)) != source_modified:
+                    cmds.file(modified=source_modified)
+            except Exception as recovery:
+                error_detail += f'; source session restoration failed: {recovery}'
         return make_receipt(
             'save_scene', 'ERROR', t0,
             summary_input=scene_name,
             error=error_detail,
+            output={'attempted_path': locals().get('final_save_path', save_path),
+                    'current_scene': cmds.file(query=True, sceneName=True) or ''},
         )

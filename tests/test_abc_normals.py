@@ -258,6 +258,15 @@ class NativeAlembicTransformTests(unittest.TestCase):
 
 
 class NativeAlembicNormalTests(unittest.TestCase):
+    def test_static_build_keeps_zero_corner_aligned_after_winding_conversion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'mixed.abc')
+            write_native_mesh(path, [(0, 0, 0), (0, 0, 2), (4, 0, 0)],
+                              AbcGeom.GeometryScope.kFacevaryingScope)
+            data = abc_reader.read_abc_as_info(path, allow_zero_normals=True)
+            self.assertEqual(data['meshes']['|meshShape']['normals_fv'],
+                             [1, 0, 0, 0, 0, 1, 0, 0, 0])
+
     def test_native_scope_and_index_api(self):
         self.assertTrue(hasattr(AbcGeom.GeometryScope, 'kFacevaryingScope'))
         self.assertTrue(hasattr(AbcGeom.IN3fGeomParam, 'getIndexedValue'))

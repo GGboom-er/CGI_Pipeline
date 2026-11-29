@@ -78,6 +78,34 @@ def test_fingerprint_is_stable_when_source_unchanged():
     assert code_reload.source_fingerprint() == code_reload.source_fingerprint()
 
 
+def test_background_reload_reimports_same_size_source_instead_of_old_pyc(tmp_path):
+    script = textwrap.dedent('''
+        import importlib, os, sys
+        from pathlib import Path
+        import cgi_pipeline
+        from cgi_pipeline.core.code_reload import evict_capability_modules
+        root = Path(sys.argv[1])
+        package = root / 'capabilities'
+        package.mkdir()
+        (package / '__init__.py').write_text('')
+        leaf = package / 'leaf.py'
+        leaf.write_text('VALUE = 1\\n')
+        cgi_pipeline.__path__.insert(0, str(root))
+        first = importlib.import_module('cgi_pipeline.capabilities.leaf')
+        assert first.VALUE == 1
+        stamp = leaf.stat()
+        leaf.write_text('VALUE = 2\\n')
+        os.utime(leaf, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        evict_capability_modules()
+        second = importlib.import_module('cgi_pipeline.capabilities.leaf')
+        assert second.VALUE == 2 and second is not first
+        assert cgi_pipeline.capabilities.leaf is second
+    ''')
+    result = subprocess.run([sys.executable, '-c', script, str(tmp_path)],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_fingerprint_changes_when_a_source_file_is_touched(tmp_path, monkeypatch):
     root = tmp_path / 'cgi_pipeline'
     (root / 'capabilities').mkdir(parents=True)
@@ -101,6 +129,21 @@ def test_fingerprint_ignores_pycache(tmp_path, monkeypatch):
     before = code_reload.source_fingerprint()
     (cache / 'thing.cpython-311.pyc').write_bytes(b'\x00\x01')
     assert code_reload.source_fingerprint() == before
+
+
+@pytest.mark.parametrize('relative', ['execution.py', 'contracts.py', 'catalog.py',
+                                     'hosts/maya/adapter.py', 'capabilities/thing.py'])
+def test_fingerprint_detects_same_size_edits_with_preserved_timestamps(tmp_path, monkeypatch, relative):
+    import os
+    target = tmp_path / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text('VALUE = 1\n', encoding='utf-8')
+    monkeypatch.setattr(code_reload, '_source_root', lambda: str(tmp_path))
+    stamp = target.stat()
+    before = code_reload.source_fingerprint()
+    target.write_text('VALUE = 2\n', encoding='utf-8')
+    os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert code_reload.source_fingerprint() != before
 
 
 def test_evict_drops_first_party_modules_only(monkeypatch):

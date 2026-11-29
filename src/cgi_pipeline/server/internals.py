@@ -22,17 +22,19 @@ load_dotenv(REPOSITORY_ROOT / '.env')
 PROJECT_ROOT = REPOSITORY_ROOT
 AUDIT_DIR = PROJECT_ROOT / 'audit'
 
+from cgi_pipeline.core.audit_journal import append_submission
 from cgi_pipeline.core.capability_registry import get_executor, resolve_api_id
 from cgi_pipeline.core.manifest import get_executor_queue
 from cgi_pipeline.core.task_status import TERMINAL_STATUSES, business_status
 from cgi_pipeline.catalog import snapshot
-from cgi_pipeline.contracts import ApiContractError, validate_params, validate_receipt
+from cgi_pipeline.contracts import ApiContractError, validate_params
 from cgi_pipeline.core.workspace import WorkspaceError, start_operation, finish_operation, workspace_result
 from cgi_pipeline.core.runtime_pool import RuntimePoolError
 from cgi_pipeline.server.runtime_dispatch import prepare_dispatch, send_task, dispatch_error, execute_control
 from cgi_pipeline.server.http_lifecycle import lifecycle
 
-RECEIPT_INLINE_LIMIT_BYTES = 64 * 1024
+from cgi_pipeline.server import task_results
+from cgi_pipeline.server.task_results import _attach_api_receipts, _manifest_for_artifact, render_step_checklist
 
 
 def _is_pid_alive(pid: int) -> bool:
@@ -54,27 +56,19 @@ def _ensure_worker(executor: str) -> tuple[bool, str]:
     return ensure_worker_available(executor)
 
 
-def _append_submission_audit(task_id: str, api_id: str, queue: str, status: str = 'SUBMITTED', detail: str = '', metadata: dict | None = None) -> Path:
-    """记录提交阶段，避免排队任务或提交中断伪装成 NOT_FOUND。"""
-    AUDIT_DIR.mkdir(parents=True, exist_ok=True)
-    audit_path = _find_audit_file(task_id)
-    if audit_path is None:
-        directory = AUDIT_DIR / time.strftime('%Y-%m-%d') if queue == 'foreground' else AUDIT_DIR
-        directory.mkdir(parents=True, exist_ok=True)
-        audit_path = directory / f'{task_id}.json'
-    entry = {
-        'task_id': task_id,
-        'api_id': api_id,
-        'status': status,
-        'ts': time.time(),
-        'detail': detail or (f'任务已结束: {status}' if status in TERMINAL_STATUSES
-                             else f'任务已提交至 {queue}，等待 Worker 开始执行'),
-        'queue': queue,
-        **(metadata or {}),
-    }
-    with audit_path.open('a', encoding='utf-8') as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + '\n')
-    return audit_path
+def _append_submission_audit(task_id: str, api_id: str, queue: str, status: str = 'SUBMITTED',
+                             detail: str = '', metadata: dict | None = None, *, durable: bool = False) -> Path:
+    return append_submission(AUDIT_DIR, task_id, api_id, queue, status, detail, metadata, durable=durable)
+
+
+def _send_to_queue(app, name, payload, queue):
+    send_task(app, name, payload, queue)
+    try:
+        _append_submission_audit(payload['task_id'], payload.get('api_id') or payload.get('workflow_id') or 'chain',
+                                 queue, 'DISPATCHED', '队列已接受原作业。',
+                                 metadata={'scope': 'dispatch', 'dispatched': True}, durable=True)
+    except OSError:
+        pass  # A broker ACK is real even if its redundant frontend audit could not be appended.
 
 
 def _bind_workspace(payload: dict, kind: str, *, foreground: bool = False) -> dict | None:
@@ -86,12 +80,17 @@ def _bind_workspace(payload: dict, kind: str, *, foreground: bool = False) -> di
         metadata = start_operation(payload, kind, foreground=foreground)
         if metadata:
             _append_submission_audit(payload['task_id'], payload.get('api_id', kind), 'foreground' if foreground else '',
-                                     'WORKSPACE' if metadata.get('workspace_report_path') else 'TASK_LINK', json.dumps(metadata, ensure_ascii=False))
+                                     'WORKSPACE' if metadata.get('workspace_report_path') else 'TASK_LINK',
+                                     json.dumps({**metadata, **_operation_title(payload)}, ensure_ascii=False))
             payload.setdefault('api_context', {}).update(metadata)
     except (WorkspaceError, OSError, ValueError) as exc:
         return {'task_id': payload['task_id'], 'status': 'ERROR',
                 'error_code': getattr(exc, 'code', 'WORKSPACE_STATE_INVALID'), 'error': str(exc)}
     return None
+
+
+def _operation_title(payload):
+    return {'operation_title': payload['operation_title']} if payload.get('operation_title') else {}
 
 
 def _workspace_submission(function):
@@ -100,6 +99,9 @@ def _workspace_submission(function):
     def wrapped(*args, **kwargs):
         payload = kwargs.get('payload') or args[-1]
         try:
+            from cgi_pipeline.server.runtime_dispatch import MCP_VERSION, runtime_version
+            if payload.get('api_id') != 'pipeline.runtime.status':
+                runtime_version.require_local(MCP_VERSION, 'MCP')
             result = function(*args, **kwargs)
         except RuntimePoolError as exc:
             result = dispatch_error(payload, exc)
@@ -112,12 +114,25 @@ def _workspace_submission(function):
             finish_operation(payload, result.get('status', 'ERROR'))
             _append_submission_audit(payload['task_id'], payload.get('api_id', payload.get('workflow_id', 'chain')), '',
                                      result.get('status', 'ERROR'), json.dumps({**metadata, **result}, ensure_ascii=False, default=str))
-        return {**metadata, **result}
+        return {**metadata, **_operation_title(payload), **result}
     return wrapped
 
 
 def _run_foreground_workspace(function, payload: dict, **kwargs):
     """Keep foreground scene behavior while retaining an explicit workspace report."""
+    target = (payload.get('api_context') or {}).get('session_ref')
+    if target:
+        original = function
+        def function(payload, **options):
+            from cgi_pipeline.server.session_targets import resolve
+            try:
+                live = resolve(target['session_id'], target['host'])
+                if live.get('port') != target.get('port') or live['pid'] != target['pid']:
+                    raise ApiContractError('Selected foreground process changed')
+            except (ApiContractError, OSError) as exc:
+                return {'task_id': payload['task_id'], 'status': 'BLOCKED',
+                        'error_code': 'SESSION_UNAVAILABLE', 'error': str(exc)}
+            return original(payload, **options)
     metadata = workspace_result(payload)
     if not metadata.get('workspace_report_path'):
         try:
@@ -125,41 +140,34 @@ def _run_foreground_workspace(function, payload: dict, **kwargs):
             result = _normalize_execution_result(result)
         except Exception as exc:
             result = {'task_id': payload['task_id'], 'status': 'ERROR', 'error': str(exc)}
-        _append_submission_audit(payload['task_id'], payload.get('api_id', 'batch'), 'foreground',
-                                 result['status'], result.get('error', ''),
-                                 metadata={**metadata, **{key: result[key] for key in ('error', 'error_code', 'error_type') if key in result}})
+        result = _append_foreground_outcome(result, payload, metadata)
         return {**metadata, **result}
     metadata['scene_session'] = {'status': 'FOREGROUND', 'staged': False, 'opened': False,
                                  'foreground_port': payload.get('api_context', {}).get('foreground_port')}
     from cgi_pipeline.core import task_report_writer as writer
     report = payload['report_path']
-    writer.init_report(report, payload)
+    try:
+        writer.init_report(report, payload)
+    except Exception as exc:
+        result = {'task_id': payload['task_id'], 'status': 'ERROR',
+                  'error_code': 'REPORT_INITIALIZATION_FAILED', 'error': str(exc)}
+        result = _append_foreground_outcome(result, payload, metadata)
+        finish_operation(payload, 'ERROR')
+        return {**metadata, **result}
     try:
         result = function(payload, **kwargs)
     except Exception as exc:
         result = {'task_id': payload['task_id'], 'status': 'ERROR', 'error': str(exc)}
     result = _normalize_execution_result(result)
-    raw = result.get('detail', result)
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            raw = result
-    rows = raw.get('results', [raw]) if isinstance(raw, dict) else [result]
-    steps = payload.get('api_chain') or [{'api_id': payload.get('api_id', ''), 'parameters': payload.get('api_params', {})}]
-    for index, row in enumerate(rows):
-        step = steps[index] if index < len(steps) else {}
-        api_id = step.get('api_id', payload.get('api_id', 'batch'))
-        status = row.get('status', result.get('status', 'ERROR')) if isinstance(row, dict) else result.get('status', 'ERROR')
-        receipt = writer.extract_receipt(row, api_id, status)
-        writer.upsert_step_finished(report, {'step_index': index, 'step_total': len(steps),
-                                            'api_id': api_id, 'parameters': step.get('parameters', {})},
-                                    receipt, worker_status=status)
-    writer.finalize_report(report, payload, result.get('status', 'ERROR'), error=result.get('error', ''))
-    finish_operation(payload, result.get('status', 'ERROR'))
-    _append_submission_audit(payload['task_id'], payload.get('api_id', 'batch'), 'foreground',
-                             result.get('status', 'ERROR'), json.dumps(result, ensure_ascii=False, default=str),
-                             metadata={**metadata, **{key: result[key] for key in ('error', 'error_code', 'error_type') if key in result}})
+    try:
+        _publish_foreground_report(writer, report, payload, result)
+    except Exception as exc:
+        result['report_error'] = str(exc)
+    try:
+        finish_operation(payload, result.get('status', 'ERROR'))
+    except Exception as exc:
+        result['workspace_error'] = str(exc)
+    result = _append_foreground_outcome(result, payload, metadata)
     return {**metadata, **result}
 
 
@@ -172,7 +180,7 @@ def _normalize_execution_result(result: dict) -> dict:
         except ValueError:
             nested = None
     nested = nested if isinstance(nested, dict) else {}
-    diagnostics = {key: result.get(key) or nested[key] for key in ('error', 'error_code', 'error_type')
+    diagnostics = {key: result.get(key) or nested[key] for key in ('error', 'error_code', 'error_type', 'recovery_hint')
                    if result.get(key) or nested.get(key)}
     return {**result, **diagnostics, 'status': business_status(result)}
 
@@ -182,7 +190,13 @@ def _dispatch_foreground(function, payload: dict, *, wait: bool, **kwargs) -> di
     if wait:
         return _run_foreground_workspace(function, payload, **kwargs)
     metadata = workspace_result(payload)
-    _append_submission_audit(payload['task_id'], payload.get('api_id', 'batch'), 'foreground', metadata=metadata)
+    try:
+        _append_submission_audit(payload['task_id'], payload.get('api_id', 'batch'), 'foreground', metadata=metadata)
+    except OSError as error:
+        return {**metadata, 'task_id': payload['task_id'], 'api_id': payload.get('api_id', 'batch'),
+                'status': 'SUBMIT_FAILED', 'error_code': 'FOREGROUND_AUDIT_UNAVAILABLE',
+                'error': str(error), 'dispatched': False,
+                'recovery_hint': 'Repair audit storage before submitting; no host request was dispatched.'}
     lifecycle.spawn_thread(_run_foreground_workspace, function, payload, **kwargs)
     return {**metadata, 'task_id': payload['task_id'], 'status': 'SUBMITTED',
             'api_id': payload.get('api_id', 'batch'),
@@ -280,6 +294,9 @@ def _submit_api_to_celery(api_id: str, payload: dict) -> dict:
         return {'task_id': task_id, 'api_id': api_id, **execution_error}
 
     payload['api_params'] = normalized_params
+    if api_id in {'maya.asset.save_scene', 'blender.asset.save_scene'}:
+        from cgi_pipeline.core.task_display import save_title
+        payload['operation_title'] = save_title(api_id, normalized_params)
     payload['api_context'] = {
         **context,
         'task_id': task_id,
@@ -335,9 +352,9 @@ def _submit_api_to_celery(api_id: str, payload: dict) -> dict:
         _append_submission_audit(
             task_id, api_id, queue, status='DISPATCHING',
             detail=f'准备提交 API 至 {queue} 队列',
-            metadata=workspace_result(payload),
+            metadata={**workspace_result(payload), **_operation_title(payload)},
         )
-        send_task(app, 'cgi_pipeline.core.tasks.execute_api_operation', payload, queue)
+        _send_to_queue(app, 'cgi_pipeline.core.tasks.execute_api_operation', payload, queue)
         return {
             'task_id': task_id,
             'status': 'SUBMITTED',
@@ -368,7 +385,7 @@ def _submit_chain(payload: dict) -> dict:
     task_id = f"chain-{uuid.uuid4().hex[:8]}"
     payload['task_id'] = task_id
     payload['submitted_at'] = time.time()
-    
+
     execution_mode = payload.get('execution_mode', 'background')
     if execution_mode == 'foreground':
         return {
@@ -376,7 +393,7 @@ def _submit_chain(payload: dict) -> dict:
             'status': 'SUBMIT_FAILED',
             'error': '前台模式目前暂不支持链式执行 (Execute Chain)，请对单个API使用前台模式。',
         }
-        
+
     api_chain = payload.get('api_chain', [])
     selected_snapshot = snapshot()
     api_context = dict(payload.get('api_context') or {})
@@ -437,7 +454,7 @@ def _submit_chain(payload: dict) -> dict:
 @_workspace_submission
 def _submit_workflow(payload: dict) -> dict:
     """提交工作流到唯一 CGI 队列；workflow 内部顺序执行各 DCC 段。"""
-    task_id = f"wf-{uuid.uuid4().hex[:8]}"
+    task_id = payload.get("task_id") or f"wf-{uuid.uuid4().hex[:8]}"
     payload['task_id'] = task_id
     payload['submitted_at'] = time.time()
 
@@ -446,7 +463,20 @@ def _submit_workflow(payload: dict) -> dict:
     # 先校验工作流定义，再只确保一个 CGI Worker。
     from cgi_pipeline.core.workflow_engine import compile_workflow, load_workflow, validate_workflow_inputs
     try:
-        workflow = compile_workflow(load_workflow(payload['workflow_id']), payload.get('extra_params'))
+        definition = load_workflow(payload['workflow_id'])
+        from cgi_pipeline.core.task_display import workflow_title
+        payload['operation_title'] = workflow_title(definition, payload.get('asset_name'), payload.get('source_path'))
+        if definition.get('status') == 'retired':
+            return {
+                'status': 'BLOCKED',
+                'error_code': 'WORKFLOW_RETIRED',
+                'workflow_id': payload['workflow_id'],
+                'dispatched': False,
+                'error': '该工作流已退役。',
+                'recovery_hint': f"使用 Skill {definition['successor_skill']} 处理新工单。"
+                                 if definition.get('successor_skill') else '从现行入口处理新工单。',
+            }
+        workflow = compile_workflow(definition, payload.get('extra_params'))
         payload['extra_params'] = workflow['extra_params']
         validate_workflow_inputs(workflow, payload)
         payload['_workflow_plan'] = workflow
@@ -473,8 +503,9 @@ def _submit_workflow(payload: dict) -> dict:
     try:
         from cgi_pipeline.core.service_manager import get_celery_app
         _app = get_celery_app()
-        _append_submission_audit(task_id, payload['workflow_id'], queue, status='DISPATCHING', metadata={**workspace_result(payload), **workflow_state})
-        send_task(_app, 'cgi_pipeline.core.tasks.execute_workflow', payload, queue)
+        _append_submission_audit(task_id, payload['workflow_id'], queue, status='DISPATCHING',
+                                 metadata={**workspace_result(payload), **workflow_state, **_operation_title(payload)})
+        _send_to_queue(_app, 'cgi_pipeline.core.tasks.execute_workflow', payload, queue)
         return {
             'task_id': task_id,
             'status': 'SUBMITTED',
@@ -492,355 +523,16 @@ def _submit_workflow(payload: dict) -> dict:
         }
 
 
-def _attach_api_receipts(result: dict, entries: list[dict], audit_path: Path) -> None:
-    """Extract business results before clipping logs, with one shared byte budget."""
-    remaining = RECEIPT_INLINE_LIMIT_BYTES
-    rows = []
-    for index, entry in enumerate(entries):
-        detail = entry.get('detail', '')
-        if not isinstance(detail, (str, dict)):
-            continue
-        try:
-            raw = json.JSONDecoder().raw_decode(detail.lstrip())[0] if isinstance(detail, str) else detail
-        except (ValueError, TypeError):
-            continue
-        if not isinstance(raw, dict):
-            continue
-        nested = isinstance(raw.get('results'), list)
-        if entry.get('status') == 'BATCH_RESULT' or nested:
-            result['batch'] = {key: raw[key] for key in (
-                'status', 'completed', 'requested', 'atomic', 'rolled_back', 'elapsed_sec'
-            ) if key in raw}
-        for child_index, candidate in enumerate(raw['results'] if nested else [raw]):
-            try:
-                receipt = validate_receipt(candidate, api_id=candidate['api_id'], api_version=candidate['api_version'])
-            except (ValueError, TypeError, KeyError, ApiContractError):
-                continue
-            location = {'entry_index': index, **({'result_index': child_index} if nested else {})}
-            size = len(json.dumps(receipt, ensure_ascii=False).encode('utf-8'))
-            row = {'api_id': receipt['api_id'], 'status': receipt['status'], **location}
-            if size <= remaining:
-                row['receipt'] = receipt
-                remaining -= size
-            else:
-                row['receipt_ref'] = {
-                    'audit_path': str(audit_path), **location,
-                    'utf8_bytes': size, 'inline_limit_bytes': RECEIPT_INLINE_LIMIT_BYTES,
-                }
-            rows.append(row)
-    if len(rows) == 1:
-        row = rows[0]
-        # An earlier successful step must not replace a later transport failure.
-        if row['status'] != 'SUCCESS' or result['status'] in ('SUCCESS', 'CHAIN_SUCCESS'):
-            key = 'receipt' if 'receipt' in row else 'receipt_ref'
-            result[key] = row[key]
-            if result['status'] in ('SUCCESS', 'CHAIN_SUCCESS') and not result.get('batch'):
-                result['status'] = row['status']
-                result['terminal'] = row['status'] in TERMINAL_STATUSES
-        else:
-            result['step_receipts'] = rows
-    elif rows:
-        result['step_receipts'] = rows
-
-
 def _read_audit(task_id: str) -> dict:
-    """读取任务状态：Redis 进度 hash → Celery PROGRESS → 审计文件。"""
-    from cgi_pipeline.core.task_audit import read_adoption_route, read_relocation_route
-    relocation_route = read_relocation_route(task_id, AUDIT_DIR)
-    if relocation_route is not None:
-        from cgi_pipeline.core.workspace_relocation import recover_relocation
-        return recover_relocation(task_id, relocation_route)
-    route = read_adoption_route(task_id, AUDIT_DIR)
-    if route is not None:
-        from cgi_pipeline.core.workspace_adoption import recover_adoption
-        return recover_adoption(task_id, route)
-    progress_result = None
-    # 1. 优先从 Redis 进度 hash 读取实时状态（新架构）
-    try:
-        from cgi_pipeline.core.progress import get_latest_state
-        state = get_latest_state(task_id)
-        if state and state.get('event_type'):
-            evt = state.get('event_type', '')
-            if evt not in ('workflow.done', 'workflow.error'):
-                progress_result = {
-                    'task_id': task_id,
-                    'status': 'PROGRESS',
-                    'detail': state.get('message', ''),
-                    'step': state.get('step', -1),
-                    'api_id': state.get('api_id', ''),
-                    'timestamp': state.get('timestamp', 0),
-                    'progress': state.get('progress', 0),
-                    'event_type': evt,
-                }
-    except Exception:
-        pass
-
-    # 2. Celery 原生 PROGRESS 回退
-    try:
-        from cgi_pipeline.core.service_manager import get_celery_app
-        _app = get_celery_app()
-        res = _app.AsyncResult(task_id)
-        if not progress_result and res.state == 'PROGRESS' and isinstance(res.info, dict):
-            progress_result = {
-                'task_id': task_id,
-                'status': 'PROGRESS',
-                'meta': res.info,
-            }
-    except Exception:
-        pass
-
-    audit_path = _find_audit_file(task_id)
-
-    if audit_path is None:
-        return progress_result or {
-            'task_id': task_id,
-            'status': 'NOT_FOUND',
-            'message': '未找到审计记录，任务可能尚未开始',
-            'recovery_hint': '请等待 5 秒后重试。如果持续 NOT_FOUND，检查 Celery Worker 是否在运行。',
-        }
-    lines = audit_path.read_text(encoding='utf-8').strip().split('\n')
-    entries = []
-    for line in lines:
-        if line.strip():
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-    if not entries:
-        return {'task_id': task_id, 'status': 'UNKNOWN', 'message': '审计文件为空'}
-    from cgi_pipeline.core.task_audit import task_state
-    latest = task_state(entries)
-    result = {
-        'task_id': task_id,
-        'status': latest.get('status', 'UNKNOWN'),
-        'terminal': latest['terminal'],
-        'detail': latest.get('detail', ''),
-        'step': latest.get('step', -1),
-        'api_id': latest.get('api_id', ''),
-        'timestamp': latest.get('ts', 0),
-        'total_entries': len(entries),
-        'entries': entries,  # 暴露全部审计条目，供调用方遍历链步骤
-    }
-    for entry in entries:
-        metadata = entry
-        if entry.get('status') in ('WORKSPACE', 'TASK_LINK'):
-            try:
-                metadata = json.loads(entry['detail'])
-            except (ValueError, TypeError):
-                continue
-        for key in ('workspace_id', 'business_task_id', 'project', 'workspace_project', 'run_dir', 'report_path', 'workspace_report_path', 'operation_dir', 'scene_session', 'runtime', 'error_code', 'error', 'error_type', 'recovery_hint',
-                    'effective_parameters', 'save_requested', 'result_saved', 'saved_results'):
-            if key in metadata:
-                result[key] = metadata[key]
-    if progress_result and not latest['terminal'] and latest.get('status') != 'CANCEL_REQUESTED':
-        return {**{key: result[key] for key in ('workspace_id', 'business_task_id', 'project', 'workspace_project', 'run_dir', 'report_path', 'workspace_report_path', 'operation_dir', 'scene_session', 'runtime',
-                                              'effective_parameters', 'save_requested', 'result_saved', 'saved_results') if key in result},
-                **progress_result, 'audit_path': str(audit_path)}
-
-    # 终态瘦身：全量审计可达数十万字符，会撑爆 MCP 调用方；只留末 3 条并截断长 detail。
-    # 完整日志仍在审计文件（audit_path 随结果返回），需要全量直接读文件。
-    if latest['terminal']:
-        _attach_api_receipts(result, entries, audit_path)
-        def _clip(text, cap=800):
-            text = text if isinstance(text, str) else str(text)
-            return text if len(text) <= cap else text[:cap] + f'…[截断,共{len(text)}字符,全量见 audit_path]'
-        result['detail'] = _clip(result['detail'])
-        result['entries'] = [{**e, 'detail': _clip(e.get('detail', ''))} for e in entries[-3:]]
-        result['audit_path'] = str(audit_path)
-
-    # 任务到达终态时，尽量回填沙盒报告路径。成功和失败都应有报告。
-    if latest['terminal']:
-        for entry in reversed(entries):
-            detail = entry.get('detail', '')
-            if 'report_path' not in str(detail):
-                continue
-            try:
-                raw = detail.split(' [mem=')[0] if isinstance(detail, str) and ' [mem=' in detail else detail
-                inner = json.loads(raw) if isinstance(raw, str) else raw
-                outputs = inner.get('output', {}) if isinstance(inner, dict) else {}
-                candidates = [
-                    inner.get('report_path', '') if isinstance(inner, dict) else '',
-                    outputs.get('report_path', ''),
-                ]
-                for rp in candidates:
-                    if rp and Path(rp).exists():
-                        result['report_path'] = rp
-                        break
-                if 'report_path' in result:
-                    break
-            except Exception:
-                pass
-
-        if 'report_path' not in result:
-            report_dir = AUDIT_DIR.parent / 'reports'
-            for suffix in ('', '_chain'):
-                rp = report_dir / f'{task_id}{suffix}.md'
-                if rp.exists():
-                    result['report_path'] = str(rp)
-                    break
-
-    from cgi_pipeline.core.workspace_relocation import project_recovery
-    return project_recovery(result)
+    return task_results.read_audit(task_id, AUDIT_DIR)
 
 
 def get_task_result(task_id: str) -> dict:
-    """Return a task state and its normalized API receipt when available."""
-    result = _read_audit(task_id)
-    from cgi_pipeline.core.workflow_runtime import attach_progress
-    result = attach_progress(result)
-    if result.get('recovery_source') in ('native_adoption_commit', 'native_relocation_commit'):
-        return result
-    if result.get('status') not in TERMINAL_STATUSES:
-        return result
-
-    steps = collect_workflow_steps(task_id)
-    if steps:
-        result['steps'] = steps
-        result['step_checklist'] = render_step_checklist(steps)
-
-    manifest_path, manifest = _load_workflow_manifest(task_id, result)
-    if manifest:
-        result['workflow_id'] = manifest.get('workflow_id', '')
-        result['manifest_path'] = str(manifest_path)
-        outputs = manifest.get('outputs', {})
-        result['outputs'] = dict(outputs) if isinstance(outputs, dict) else {}
-        for key in ('effective_parameters', 'save_requested', 'result_saved', 'saved_results'):
-            if key in manifest.get('inputs', {}):
-                result.setdefault(key, manifest['inputs'][key])
-        if not result.get('report_path'):
-            reports = manifest.get('reports', [])
-            if isinstance(reports, list) and reports:
-                result['report_path'] = str(reports[0])
-        from cgi_pipeline.core.workspace_relocation import project_recovery
-        result = project_recovery(result)
-        post_compare = _summarize_post_compare(result.get('effective_outputs', result['outputs']))
-        if post_compare:
-            result['post_compare'] = post_compare
-    from cgi_pipeline.core.workspace_relocation import project_recovery
-    return project_recovery(result)
+    return task_results.query_task_result(task_id, AUDIT_DIR, read=_read_audit, steps_for=collect_workflow_steps)
 
 
-def _manifest_for_artifact(task_id: str, artifact_path: str) -> tuple[Path | None, dict]:
-    from cgi_pipeline.core import workspace
-    raw_path = str(artifact_path or '').strip()
-    if not raw_path:
-        return None, {}
-    path = Path(raw_path)
-    directory = path if path.is_dir() else path.parent
-    checked_workspaces = set()
-    for parent in (directory, *list(directory.parents)[:3]):
-        run_dir = None
-        if parent.name == '.info':
-            run_dir = parent.parent
-        elif parent.parent.name == 'operations' and parent.parent.parent.name == '.info':
-            run_dir = parent.parents[2]
-        elif (parent / '.info').is_dir():
-            run_dir = parent
-        if run_dir is not None and run_dir not in checked_workspaces:
-            checked_workspaces.add(run_dir)
-            selected = workspace.operation_paths(run_dir, task_id)['manifest']
-            if selected.is_file():
-                try:
-                    manifest = workspace._read(selected)
-                except (OSError, ValueError) as exc:
-                    raise workspace.WorkspaceError('WORKSPACE_STATE_INVALID',
-                                                   f'Cannot read workflow manifest: {selected}: {exc}') from exc
-                if manifest.get('wf_id') != task_id:
-                    raise workspace.WorkspaceError('WORKSPACE_STATE_INVALID',
-                                                   f'Workflow manifest identity does not match {task_id}.')
-                return selected, manifest
-        # Older non-operation runs stored a bare manifest beside their artifacts.
-        manifest_path = parent / 'manifest.json'
-        if not manifest_path.is_file():
-            continue
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if isinstance(manifest, dict) and manifest.get('wf_id') == task_id:
-            return manifest_path, manifest
-    return None, {}
-
-
-def _load_workflow_manifest(task_id: str, result: dict) -> tuple[Path | None, dict]:
-    """Locate the existing workflow manifest from receipt/audit paths without a project-wide scan."""
-    if result.get('report_path'):
-        found = _manifest_for_artifact(task_id, result['report_path'])
-        if found[1]:
-            return found
-
-    audit_path = Path(result.get('audit_path') or '')
-    if not audit_path.is_file():
-        audit_path = _find_audit_file(task_id) or Path()
-    if not audit_path.is_file():
-        return None, {}
-    try:
-        lines = audit_path.read_text(encoding='utf-8').splitlines()
-    except OSError:
-        return None, {}
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        detail = entry.get('detail', '') if isinstance(entry, dict) else ''
-        if not isinstance(detail, str) or ('"sandbox"' not in detail and '"report_path"' not in detail):
-            continue
-        try:
-            detail_data = json.loads(detail.split(' [mem=')[0])
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(detail_data, dict):
-            continue
-        for key in ('sandbox', 'report_path'):
-            if detail_data.get(key):
-                found = _manifest_for_artifact(task_id, detail_data[key])
-                if found[1]:
-                    return found
-    return None, {}
-
-
-def _summarize_post_compare(outputs: dict) -> dict:
-    candidates = [
-        str(value)
-        for key, value in outputs.items()
-        if isinstance(value, str)
-        and ('post_compare' in value.lower() or key == 'verify.output_path')
-    ]
-    for candidate in candidates:
-        path = Path(candidate)
-        if not path.is_file():
-            continue
-        try:
-            payload = json.loads(path.read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
-            continue
-        compare = payload.get('compare', {}) if isinstance(payload, dict) else {}
-        if not isinstance(compare, dict):
-            continue
-        count_fields = (
-            'paired', 'only_a', 'only_b', 'merge_groups', 'split_groups',
-            'pairing_groups', 'target_only_dags',
-        )
-        counts = {
-            field: len(compare.get(field, []))
-            if isinstance(compare.get(field, []), (list, dict)) else 0
-            for field in count_fields
-        }
-        actions: dict[str, int] = {}
-        for group in compare.get('pairing_groups', []):
-            action = group.get('action', '') if isinstance(group, dict) else ''
-            if action:
-                actions[action] = actions.get(action, 0) + 1
-        return {
-            'path': str(path),
-            'schema_version': payload.get('schema_version', ''),
-            'total_issues': compare.get('total_issues'),
-            'labels': {'a': compare.get('label_a', ''), 'b': compare.get('label_b', '')},
-            'counts': counts,
-            'actions': dict(sorted(actions.items())),
-        }
-    return {}
+def collect_workflow_steps(task_id: str) -> list[dict]:
+    return task_results.collect_workflow_steps(task_id, AUDIT_DIR)
 
 
 def _find_audit_file(task_id: str, audit_dir=None):
@@ -849,57 +541,52 @@ def _find_audit_file(task_id: str, audit_dir=None):
     return find_audit_file(task_id, audit_dir if audit_dir is not None else AUDIT_DIR)
 
 
-def collect_workflow_steps(task_id: str) -> list[dict]:
-    """汇总工作流每步终态。跨段子链的 workflow_id 被注入成主 wf id，所有段的
-    STEP_* 都写进同一个主 wf 审计文件（非独立 seg 文件）。按文件内出现顺序把
-    STEP_START → STEP_<终态> 配对，拼成有序步骤清单 [{step, api_id, status}]。
-    段边界天然由顺序保持，不依赖每段自 0 起的 step 索引。
-    """
-    steps: list[dict] = []
-    audit_path = _find_audit_file(task_id)
-    if audit_path is None:
-        return steps
-    try:
-        lines = audit_path.read_text(encoding='utf-8').strip().split('\n')
-    except OSError:
-        return steps
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            e = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        st = e.get('status', '')
-        if not st.startswith('STEP_'):
-            continue
-        api_id = e.get('api_id', '')
-        if st == 'STEP_START':
-            steps.append({'step': len(steps) + 1, 'api_id': api_id, 'status': 'RUNNING'})
-        elif steps and steps[-1]['status'] == 'RUNNING':
-            steps[-1]['status'] = st[len('STEP_'):]  # STEP_SUCCESS -> SUCCESS
-        else:
-            # 无配对 START 的收尾（防御）：单列一步
-            steps.append({'step': len(steps) + 1, 'api_id': api_id, 'status': st[len('STEP_'):]})
-    return steps
-
-
-def render_step_checklist(steps: list[dict]) -> str:
-    """把步骤清单渲染成人读的 ✓/✗ 文本块。"""
-    if not steps:
-        return ''
-    _mark = {'SUCCESS': '✓'}
-    lines = []
-    for s in steps:
-        mark = _mark.get(s['status'], '✗' if s['status'] not in ('RUNNING',) else '…')
-        suffix = '' if s['status'] in ('SUCCESS', 'RUNNING') else f'  [{s["status"]}]'
-        lines.append(f"  {s['step']:>2}. {s['api_id']:<32} {mark}{suffix}")
-    return '\n'.join(lines)
-
-
 def reload_internals():
     """热重载内部状态（由 reload_server tool 调用）"""
     from cgi_pipeline.core.capability_registry import reload as _reload_registry
     from cgi_pipeline.core.manifest import reload as _reload_manifest
     _reload_registry()
     _reload_manifest()
+
+
+def _append_foreground_outcome(result, payload, metadata):
+    """Audit publication must not replace an already observed host outcome."""
+    try:
+        if result.get('audit_persisted') is False:
+            # Recover the canonical receipt only if the transport did not
+            # publish it. A second normal copy would be read as another step.
+            detail = json.dumps(result.get('detail', result), ensure_ascii=False, default=str)
+        elif metadata.get('workspace_report_path'):
+            detail = json.dumps(result, ensure_ascii=False, default=str)
+        else:
+            detail = result.get('error', '')
+        _append_submission_audit(payload['task_id'], payload.get('api_id', 'batch'), 'foreground',
+                                 result.get('status', 'ERROR'), detail,
+                                 metadata={**metadata, **{key: result[key] for key in (
+                                     'error', 'error_code', 'error_type', 'recovery_hint',
+                                     'audit_error', 'audit_persisted', 'audit_warning') if key in result}})
+    except Exception as error:
+        from cgi_pipeline.server.foreground_client import _audit_warning
+        return _audit_warning(result, error)
+    return result
+
+
+def _publish_foreground_report(writer, report, payload, result):
+    """Report publication cannot erase the already completed native receipt."""
+    raw = result.get('detail', result)
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = result
+    rows = raw.get('results', [raw]) if isinstance(raw, dict) else [result]
+    steps = payload.get('api_chain') or [{'api_id': payload.get('api_id', ''), 'parameters': payload.get('api_params', {})}]
+    for index, row in enumerate(rows):
+        step = steps[index] if index < len(steps) else {}
+        api_id = step.get('api_id', payload.get('api_id', 'batch'))
+        status = row.get('status', result.get('status', 'ERROR')) if isinstance(row, dict) else result.get('status', 'ERROR')
+        receipt = writer.extract_receipt(row, api_id, status)
+        writer.upsert_step_finished(report, {'step_index': index, 'step_total': len(steps),
+                                            'api_id': api_id, 'parameters': step.get('parameters', {})},
+                                    receipt, worker_status=status)
+    writer.finalize_report(report, payload, result.get('status', 'ERROR'), error=result.get('error', ''))

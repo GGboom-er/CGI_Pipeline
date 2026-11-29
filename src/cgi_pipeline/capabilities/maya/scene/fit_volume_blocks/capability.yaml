@@ -1,0 +1,46 @@
+api_id: maya.scene.geometry.fit_volume_blocks
+version: 1.1.0
+name: Bare-mesh volume blocks and Fit comparison
+executor: maya
+capability: scene.geometry
+operation: fit_volume_blocks
+stages: [modeling, rigging]
+targets: [mesh, joint]
+access: read
+effects:
+  scene_read: Samples marked skin in world space and optional native joint matrices; no display or scene edits.
+execution_modes: [local, foreground, background]
+surfaces: [maya, service]
+modes: [inspect]
+inputs:
+  blocks:
+    type: array
+    required: true
+    description: "1..256 {id,mesh,proximal,distal,width:[ids,ids],depth:[ids,ids],joint?,child?}. Use exact full mesh shape and joint DAG paths. Each endpoint is either evenly sampled section vertex IDs, or {rows:[nearIDs,farIDs],up:[x,y,z],plantar:ids,dorsal:ids} to intersect the crease through the measured opposing surfaces; a terminal cap may use one row. Each array indexes the same evaluated mesh. depth goes from negative to positive Y; Z follows X cross Y."
+preconditions:
+- Use marked sections on the same evaluated surface and explicit native axis conventions. No skeleton is required to build blocks.
+idempotent: true
+outputs:
+  items: "Per segment: mesh UUID, world proximal/distal/center, signed unit XYZ axes, length/depth/width in cm. For crease endpoints, fold_centers reports both hit faces and the measured depth interval. Optional joint match: pivot displacement, XYZ angles, signed roll and child alignment. Ambiguous intervals and invalid marks are unresolved."
+  count: Requested segment count.
+  meshes_read: Number of unique mesh paths read in this call.
+  resolved: Number of segments with valid geometric evidence.
+statuses: [SUCCESS, PARTIAL, ERROR]
+errors:
+  MAYA_VOLUME_BLOCK_INPUT: Invalid batch.
+recovery:
+- Inspect unresolved segments and their source selections. Resubmit affected segments after identifying the proper folding band or opposing surfaces.
+help:
+  summary: Build independent XYZ reference boxes from marked anatomy, then compare an optional joint and child against the same marks.
+  usage: "Use inspect_scene and pass multiple blocks in one request. Partial results have an unresolved message for each invalid item."
+  scenario: Mark bare-skin shoulder, wrist, finger or toe sections in the current model; compare actual Fit at the same pose.
+  safety: "Matches describe geometry, not pose behavior or anatomical approval. A null roll indicates an undefined projected transverse axis."
+tests:
+  contract: tests/test_fit_volume_blocks.py
+  smoke: Foreground Sun Wukong bare section and optional native Fit comparison.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence: [tests/test_fit_volume_blocks.py]
+handler: cgi_pipeline.capabilities.maya.fit_volume_blocks:fit_volume_blocks

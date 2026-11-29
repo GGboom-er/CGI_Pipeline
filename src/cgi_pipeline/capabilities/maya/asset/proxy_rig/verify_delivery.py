@@ -59,6 +59,8 @@ def verify(build_path, source_inventory_path, output_path):
         if not row or row["faces"] != result["faces"]:
             problems.append("Missing or changed generated output: " + result["result"])
             continue
+        if not row["skin"]:
+            problems.append("Expected one native skin on " + row["path"])
         if any(cmds.nodeType(n) in {"polyReduce", "polyUnite", "polyUniteSkinned"}
                for n in (cmds.listHistory(row["shape"], pruneDagObjects=True) or [])):
             problems.append("Construction history on " + row["path"])
@@ -163,7 +165,8 @@ def verify_regions(build, old, now, cmds, om):
             local_problems.append('envelope')
         actual_ids={t['index'] for t in actual['targets']}
         expected_ids={t['index'] for t in source_data['targets'] if any(set(i['ids']).intersection(mapping) for i in t['items'])}
-        if actual_ids!=expected_ids:local_problems.append('target presence')
+        if actual_ids != expected_ids or len(actual_ids) != output['blendshape']['targets']:
+            local_problems.append('target presence')
         for target_data in actual['targets']:
             expected=original[target_data['index']]
             if not target_driver_matches(target_data, expected):local_problems.append('driver or value')

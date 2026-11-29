@@ -1,0 +1,59 @@
+api_id: maya.asset.mark_nonrig_meshes
+version: 1.1.0
+executor: maya
+capability: asset.compare
+operation: mark
+stages:
+- rigging
+targets:
+- mesh
+access: write
+effects:
+  scene_write: Creates or reuses the NoneRig display layer and adds only explicit
+    mesh paths.
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+modes:
+- apply
+inputs:
+  meshes:
+    type: array
+    required: false
+    description: Exact full mesh shape paths. Supply exactly one of meshes and compare_result_path.
+  compare_result_path:
+    type: string
+    required: false
+    description: Workspace comparison report written from the task ID by pipeline.asset.write_compare_result.
+preconditions:
+- Use the result of the scene comparison.
+idempotent: false
+outputs:
+  marked: Number of requested mesh paths assigned.
+  layer: Display layer name or empty.
+statuses:
+- SUCCESS
+- ERROR
+- BLOCKED
+errors:
+  API_OPERATION_ERROR: Inspect the returned error.
+recovery:
+- Verify inputs and destination.
+help:
+  summary: 把明确指定的未绑定 mesh 加入 NoneRig 显示层。
+  usage: Bind the arguments returned by api_help.
+  scenario: 把明确指定的未绑定 mesh 加入 NoneRig 显示层。
+  safety: See effects and preconditions.
+tests:
+  contract: tests/test_scoped_tools.py
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_scoped_tools.py
+implementation:
+  status: implemented
+handler: cgi_pipeline.capabilities.maya.asset.mark_nonrig_meshes.handler:execute

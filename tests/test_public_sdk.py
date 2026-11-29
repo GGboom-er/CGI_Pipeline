@@ -124,9 +124,23 @@ def test_execute_local_rejects_a_service_only_capability():
     assert receipt["error_code"] == "HOST_SURFACE_UNSUPPORTED"
 
 
-def test_execute_local_runs_a_maya_handler_with_one_receipt_contract():
+def test_execute_local_runs_a_maya_handler_with_one_receipt_contract(monkeypatch):
+    from cgi_pipeline.capabilities.maya.rig.skin import weights
+    from skin_array_stub import ArraySkin
+    monkeypatch.setattr(weights, 'Skin', ArraySkin)
     class FakeCmds:
+        def getAttr(self, *args, **kwargs):
+            return False
+
+        def nodeType(self, node):
+            return 'skinCluster' if node == 'body_skinCluster' else 'mesh'
+
+        def listRelatives(self, node, **kwargs):
+            return ['|geo']
+
         def ls(self, _value, **kwargs):
+            if isinstance(_value, list):
+                return _value
             if kwargs.get("type") == "mesh":
                 return ["|geo|bodyShape"]
             if kwargs.get("type") == "skinCluster":
@@ -136,6 +150,8 @@ def test_execute_local_runs_a_maya_handler_with_one_receipt_contract():
                     "bodyShape": ["|geo|bodyShape"],
                     "jointA": ["|rig|jointA"],
                     "jointB": ["|rig|jointB"],
+                    "|geo": ["|geo"],
+                    "|geo|bodyShape": ["|geo|bodyShape"],
                 }.get(_value, [])
             return []
 
@@ -163,7 +179,7 @@ def test_execute_local_runs_a_maya_handler_with_one_receipt_contract():
         host="maya",
         host_modules={"cmds": FakeCmds()},
     )
-    assert receipt["status"] == "SUCCESS"
+    assert receipt["status"] == "SUCCESS", receipt
     assert receipt["api_id"] == "maya.rig.skin.query_weights"
     assert "output" in receipt
     assert "outputs" not in receipt
@@ -178,8 +194,18 @@ def test_tools_open_uses_the_registered_entrypoint():
 def test_execute_batch_runs_literal_calls_and_aborts_atomically():
     seen = []
     class FakeCmds:
-        def undoInfo(self, **kwargs): seen.append(("undoInfo", kwargs))
+        def undoInfo(self, **kwargs):
+            seen.append(("undoInfo", kwargs))
+            if kwargs.get('openChunk'):
+                self.name = kwargs['chunkName']
+            if kwargs.get('query') and kwargs.get('state'):
+                return True
+            if kwargs.get('query') and kwargs.get('undoQueueEmpty'):
+                return False
+            if kwargs.get('query') and kwargs.get('undoName'):
+                return self.name
         def undo(self): seen.append(("undo", {}))
+    write_spec = {'inputs': {}, 'modes': ['apply'], 'effects': {'scene_write': 'fixture mutation'}}
     with patch("cgi_pipeline.execution.execute_api", side_effect=[
         {"status": "SUCCESS", "api_id": "a"},
         {"status": "ERROR", "api_id": "b"},
@@ -188,6 +214,7 @@ def test_execute_batch_runs_literal_calls_and_aborts_atomically():
             [{"api_id": "a", "params": {}}, {"api_id": "b", "params": {}},
              {"api_id": "c", "params": {}}],
             context={"cmds_module": FakeCmds()}, atomic=True,
+            catalog_snapshot=({name: write_spec for name in ('a', 'b', 'c')}, 'fixture'),
         )
     assert result["status"] == "ERROR"
     assert result["completed"] == 2
@@ -220,12 +247,13 @@ def test_service_client_preserves_structured_receipts_and_falsey_data(data):
             pass
 
         async def call_tool(self, name, arguments, *, raise_on_error=True):
-            assert name == "execute_api"
-            assert arguments["params"]["api_id"] == "test.api"
+            assert name == "inspect_scene"
+            assert arguments["session_id"] == "fixture"
+            assert arguments["call"]["api_id"] == "test.api"
             return result
 
     with patch("fastmcp.Client", FakeClient):
-        received = asyncio.run(client.execute("test.api"))
+        received = asyncio.run(client.call("inspect_scene", {"session_id":"fixture","call":{"api_id":"test.api"}}))
 
     assert received is (receipt if data is None else data)
 
@@ -235,26 +263,26 @@ def test_service_client_uses_real_pipeline_mcp_receipt_contract(status):
     service = PipelineMCP("SDK receipt contract")
     expected = {"status": status, "error_code": "API_CONTRACT_ERROR" if status != "SUCCESS" else ""}
 
-    @service.tool(name="execute_api")
-    def execute_api(params: dict) -> dict:
+    @service.tool(name="inspect_scene")
+    def inspect_scene(session_id: str, call: dict) -> dict:
         return expected
 
-    receipt = asyncio.run(client.execute("test.api", endpoint=service))
+    receipt = asyncio.run(client.call("inspect_scene", {"session_id":"fixture","call":{"api_id":"test.api"}}, endpoint=service))
     assert receipt == expected
 
 
 def test_service_client_preserves_real_pipeline_mcp_tool_errors():
     service = PipelineMCP("SDK tool error contract")
 
-    @service.tool(name="execute_api")
-    def execute_api(params: dict) -> dict:
+    @service.tool(name="inspect_scene")
+    def inspect_scene(session_id: str, call: dict) -> dict:
         raise ValueError("transport tool failed")
 
     with pytest.raises(ToolError, match="transport tool failed"):
-        asyncio.run(client.execute("test.api", endpoint=service))
+        asyncio.run(client.call("inspect_scene", {"session_id":"fixture","call":{"api_id":"test.api"}}, endpoint=service))
 
 
 def test_service_client_does_not_catch_connection_errors():
     with patch("fastmcp.Client", side_effect=RuntimeError("connection unavailable")):
         with pytest.raises(RuntimeError, match="connection unavailable"):
-            asyncio.run(client.execute("test.api"))
+            asyncio.run(client.call("inspect_scene", {"session_id":"fixture","call":{"api_id":"test.api"}}))

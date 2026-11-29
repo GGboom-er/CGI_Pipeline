@@ -39,7 +39,7 @@ errors: {MAYA_OBSERVATION_REJECTED: "Invalid, stale, unsupported or over-budget 
 recovery: [Capture a fresh supported grounded viewport and inspect the actual original PNG before choosing pixel indices.]
 help:
   summary: Use native Maya hitTest for fast current-viewport candidates, or verified mode for full saved-PNG polygon validation.
-  usage: "execute_api(maya.scene.viewport.pick, params={mode: native, panel, pixels, expected_view?}) or params={observation, pixels, expected_target?}"
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: "Known target: query it directly and frame or isolate when authorized. Unknown region: ordinary viewport capture, inspect PNG, native pick, inspect candidates. Use verified only when saved-image consistency or its strict edit guard is required."
   safety: Native candidates are current Maya control hits without historical PNG, depth-order or rendered-pixel certification. Verified geometry also does not certify arbitrary shader/texture/light or final-render ownership.
 tests: {contract: tests/test_maya_scene_observation.py, smoke: Foreground Maya original PNG and explicit-instance pixel matching.}

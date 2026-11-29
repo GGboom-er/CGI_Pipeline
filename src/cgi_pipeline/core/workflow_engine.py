@@ -45,13 +45,15 @@ def _load_file(path: Path) -> dict:
 
 
 def list_workflows() -> list[dict]:
-    """列出所有已注册的工作流及其步骤概要"""
+    """列出可提交的工作流及其步骤概要"""
     results = []
     if not _WORKFLOWS_DIR.exists():
         return results
     for f in sorted(_WORKFLOWS_DIR.glob('*.json')):
         try:
             raw = _load_file(f)
+            if raw.get('status') == 'retired':
+                continue
             wf = compile_workflow(raw, {})
             results.append({
                 'workflow_id': wf['workflow_id'],
@@ -108,10 +110,10 @@ def workflow_input_contract(workflow: dict) -> dict:
                    for name, definition in workflow.get('parameters', {}).items()})
     runtime_inputs = {'run_dir', 'info_dir', 'source_name'}
     if workflow.get('source_resolution'):
-        inputs.setdefault('source_path', {'required': True, 'type': 'string',
+        inputs['source_path'] = {**inputs.get('source_path', {}), 'required': True, 'type': 'string',
                           'description': 'Source file selected for this workflow.',
                           'alternatives': ['source_path', 'project + asset_name via source_resolution',
-                                           'workspace_id with an existing source binding']})
+                                           'workspace_id with an existing source binding']}
 
     def visit(value, definition=None):
         if isinstance(value, dict):
@@ -128,7 +130,8 @@ def workflow_input_contract(workflow: dict) -> dict:
                 if ref.path[0] in runtime_inputs:
                     continue
                 row = inputs.setdefault(name, {'required': True})
-                row['required'] = name not in workflow.get('parameters', {})
+                row['required'] = (name not in workflow.get('parameters', {})
+                                   or (name == 'source_path' and bool(workflow.get('source_resolution'))))
                 if definition and ref.whole and not ref.filtered:
                     for key in ('type', 'description', 'choices'):
                         if key in definition:
@@ -161,7 +164,7 @@ def workflow_input_contract(workflow: dict) -> dict:
     return {'input_contract': inputs, 'runtime_inputs': sorted(runtime_inputs),
             **({'source_resolution': copy.deepcopy(workflow['source_resolution'])}
                if workflow.get('source_resolution') else {}),
-            'mcp_call_template': {'tool': 'pipeline_execute_workflow', 'arguments': arguments,
+            'mcp_call_template': {'tool': 'run_workflow', 'arguments': arguments,
                                   'requires_binding': bindings,
                                   'binding_rule': 'Bind each path or one of its declared alternatives; workspace sources must already be recorded.'}}
 

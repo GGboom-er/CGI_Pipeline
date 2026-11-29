@@ -1,8 +1,18 @@
 from cgi_pipeline.capabilities.maya import scene_core
 from cgi_pipeline.contracts import ApiContext
+from copy import deepcopy
 
 
 class FakeCmds:
+    def undoInfo(self, **kwargs):
+        if kwargs.get("query"):
+            if kwargs.get("state"): return True
+            if kwargs.get("undoQueueEmpty"): return False
+            if kwargs.get("undoName"): return getattr(self, "chunk", "")
+        if kwargs.get("openChunk"):
+            self.chunk = kwargs["chunkName"]
+            self.saved = deepcopy((self.nodes, self.selection))
+    def undo(self): self.nodes, self.selection = deepcopy(self.saved)
     def __init__(self):
         self.nodes = {
             "|root": {"type": "transform", "parent": "", "t": [0, 0, 0], "r": [0, 0, 0], "s": [1, 1, 1]},

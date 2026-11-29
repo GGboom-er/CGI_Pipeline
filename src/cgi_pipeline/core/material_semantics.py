@@ -48,3 +48,39 @@ def is_non_color_texture_path(path: str) -> bool:
 def should_use_as_color_texture(path: str) -> bool:
     """只有非空且不是已知非 color 语义时，才允许连接到材质 color。"""
     return bool(path) and not is_non_color_texture_path(path)
+
+
+MISSING_TILE_COLOR = (1.0, 0.0, 0.0)
+
+
+def missing_texture_channel(channel):
+    if channel == 'alpha':
+        return {'type': 'value', 'value': 1.0, 'approximation': 'missing_texture'}
+    return {'type': 'solid', 'value': list(MISSING_TILE_COLOR), 'approximation': 'missing_texture'}
+
+
+def prefer_1k_textures(materials, *, is_dir=None):
+    """Replace texMaster only when its sibling texMaster_1k directory exists."""
+    is_dir = is_dir or os.path.isdir
+    checked, changes = {}, {}
+    for material in materials.values():
+        if not isinstance(material, dict):
+            continue
+        for channel in ('color', 'alpha'):
+            info = material.get(channel) or {}
+            if not isinstance(info, dict) or info.get('type') != 'texture':
+                continue
+            original = info.get('path', '')
+            if not isinstance(original, str):
+                continue
+            parts = original.replace('\\', '/').split('/')
+            if 'texMaster' not in parts:
+                continue
+            index = parts.index('texMaster')
+            parts[index] = 'texMaster_1k'
+            directory = '/'.join(parts[:index + 1])
+            if directory not in checked:
+                checked[directory] = is_dir(directory)
+            if checked[directory]:
+                info['path'] = changes[original] = '/'.join(parts)
+    return changes

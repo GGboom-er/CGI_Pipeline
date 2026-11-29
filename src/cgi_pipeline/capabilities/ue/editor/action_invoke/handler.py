@@ -11,8 +11,13 @@ def execute(params: dict, context: ApiContext) -> dict:
     started_at = time.perf_counter()
     from cgi_pipeline.hosts.ue.foreground_client import execute_action
 
+    port = params.get('port')
+    if not port:
+        from cgi_pipeline.core.dcc_factory import owned_ue_port
+        port = owned_ue_port(context, params)
     result = execute_action(
-        params["port"], params["method"], params["arguments"], params["timeout_seconds"],
+        port, params["method"], params["arguments"], params["timeout_seconds"],
+        **({"target": context.extras["session_ref"]} if context.extras.get("session_ref") else {}),
     )
     status = result["status"]
     return make_api_receipt(
@@ -20,7 +25,7 @@ def execute(params: dict, context: ApiContext) -> dict:
         str(context.extras.get("_api_version") or "1.0.0"),
         status,
         started_at,
-        input_data={"port": params["port"], "method": params["method"]},
+        input_data={"port": port, "method": params["method"]},
         output={
             "result": result.get("result"),
             "session": result.get("session", {}),

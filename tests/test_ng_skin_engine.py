@@ -2,6 +2,7 @@
 from array import array
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,6 +25,37 @@ def snapshot(rows, locked=(), mode=1):
 
 def test_module_imports_without_maya_or_ng_dependency():
     assert callable(engine.run)
+
+
+@pytest.mark.parametrize("remaining", [32_000_000, 0, -1])
+def test_skin_access_accepts_real_character_weight_size_without_total_cap(remaining):
+    shape = SimpleNamespace(hasFn=lambda kind: True, isInstanced=lambda: False)
+    paths = list(range(491))
+    skin = SimpleNamespace(numOutputConnections=lambda: 1, indexForOutputConnection=lambda i: 0,
+                           getPathAtIndex=lambda i: shape, influenceObjects=lambda: paths)
+    selection = SimpleNamespace(add=lambda name: None, getDependNode=lambda i: object())
+    complete = []
+    component = SimpleNamespace(create=lambda kind: "component", setCompleteData=complete.append)
+    cmds = SimpleNamespace(ls=lambda *a, **k: ["skin"], nodeType=lambda name: "skinCluster")
+    om = SimpleNamespace(MSelectionList=lambda: selection,
+        MDagPath=SimpleNamespace(getAPathTo=lambda obj: shape),
+        MFn=SimpleNamespace(kMesh=1, kMeshVertComponent=2),
+        MFnMesh=lambda path: SimpleNamespace(numVertices=82_190),
+        MFnSingleIndexedComponent=lambda: component)
+    oma = SimpleNamespace(MFnSkinCluster=lambda obj: skin)
+    result = engine._access("skin", cmds, om, oma, remaining)
+    assert result[4] * len(result[5]) == 40_355_290
+    assert complete == [82_190]
+
+
+def test_skin_access_rejects_multiple_native_output_slots():
+    skin = SimpleNamespace(numOutputConnections=lambda: 2)
+    selection = SimpleNamespace(add=lambda name: None, getDependNode=lambda i: object())
+    cmds = SimpleNamespace(ls=lambda *a, **k: ['skin'], nodeType=lambda name: 'skinCluster')
+    om = SimpleNamespace(MSelectionList=lambda: selection)
+    oma = SimpleNamespace(MFnSkinCluster=lambda obj: skin)
+    with pytest.raises(ValueError, match='exactly one output mesh'):
+        engine._access('skin', cmds, om, oma, 100)
 
 
 def test_explicit_defaults():

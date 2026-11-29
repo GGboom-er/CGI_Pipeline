@@ -9,12 +9,15 @@ import os
 import sys
 import json
 import subprocess
-import socket
 import signal
 import logging
+import threading
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from cgi_pipeline.core.bootstrap import cfg as _cfg
+from cgi_pipeline.core.redis_runtime import DEFAULT_REDIS_PORT, redis_client, redis_urls
 
 PROJECT_ROOT = Path(_cfg.PROJECT_ROOT)
 RUNTIME_DIR = PROJECT_ROOT / 'runtime'
@@ -377,16 +380,10 @@ def _kill_orphan_mayapy():
 # Redis 管理
 # ═══════════════════════════════════════════════════
 
-def is_redis_alive(host='127.0.0.1', port=6379) -> bool:
-    """通过 TCP PING 检测 Redis 是否存活"""
+def is_redis_alive() -> bool:
+    """Check both configured Redis URLs, including auth, TLS, and database selection."""
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(1)
-        s.connect((host, port))
-        s.send(b'PING\r\n')
-        data = s.recv(16)
-        s.close()
-        return b'PONG' in data
+        return all(redis_client(url).ping() for url in dict.fromkeys(redis_urls()))
     except Exception:
         return False
 
@@ -395,6 +392,25 @@ def start_redis() -> bool:
     """启动 Notes 受管 Redis 服务器（幂等，已运行则跳过）。"""
     if is_redis_alive():
         return True
+
+    try:
+        broker, result = map(urlsplit, redis_urls())
+    except ValueError as exc:
+        _LOGGER.error('Redis 配置不可用: %s', exc)
+        return False
+
+    port = broker.port or DEFAULT_REDIS_PORT
+    same_endpoint = (broker.hostname, port) == (result.hostname, result.port or DEFAULT_REDIS_PORT)
+    loopback = broker.hostname in {'127.0.0.1', 'localhost', '::1'}
+    if not same_endpoint or not loopback or broker.scheme != 'redis' or result.scheme != 'redis':
+        _LOGGER.error('按配置使用外部管理的 Redis，不能自动启动替代实例。')
+        return False
+
+    configured_config = os.getenv('REDIS_CONFIG_PATH', '').strip()
+    default_endpoint = port == DEFAULT_REDIS_PORT and broker.hostname in {'127.0.0.1', 'localhost'}
+    if not default_endpoint and (not configured_config or not Path(configured_config).is_file()):
+        _LOGGER.error('自定义本机 Redis 端点尚未就绪，也没有可用的专用启动配置。')
+        return False
 
     configured = os.getenv('REDIS_SERVER_PATH', '').strip()
     candidates = [
@@ -408,11 +424,12 @@ def start_redis() -> bool:
         _LOGGER.error('Redis 可执行文件不存在，已检查: %s', locations)
         return False
 
-    configured_config = os.getenv('REDIS_CONFIG_PATH', '').strip()
     config_path = Path(configured_config) if configured_config else redis_exe.with_name('redis.windows.conf')
     command = [str(redis_exe)]
     if config_path.exists():
         command.append(str(config_path))
+    if not default_endpoint:
+        command.extend(('--bind', broker.hostname, '--port', str(port)))
 
     try:
         proc = _spawn_shared_process(command, cwd=redis_exe.parent)
@@ -760,9 +777,17 @@ def get_service_status(include_heartbeat: bool = False) -> dict:
     """返回 Redis 与唯一 CGI Worker 的状态。"""
     redis_ok = is_redis_alive()
     worker_alive, worker_pid = is_worker_alive(_CANONICAL_WORKER)
+    try:
+        broker, backend = map(urlsplit, redis_urls())
+        redis = {'alive': redis_ok, 'host': broker.hostname, 'port': broker.port or DEFAULT_REDIS_PORT,
+                 'db': int(broker.path[1:]),
+                 'result': {'host': backend.hostname, 'port': backend.port or DEFAULT_REDIS_PORT,
+                            'db': int(backend.path[1:])}}
+    except ValueError:
+        redis = {'alive': False, 'error': 'CGI Redis 配置不一致或地址无效。'}
 
     status = {
-        'redis': {'alive': redis_ok, 'host': '127.0.0.1', 'port': 6379},
+        'redis': redis,
         'worker_cgi': {'alive': worker_alive, 'pid': worker_pid},
         'dashboard': {'alive': True},
     }
@@ -775,6 +800,36 @@ def get_service_status(include_heartbeat: bool = False) -> dict:
         }
         status['worker_cgi'].update(worker_state)
     return status
+
+
+_AUDIT_CLEANUP_EVERY_SEC = 24 * 3600
+_audit_cleanup_last = 0.0
+_audit_cleanup_lock = threading.Lock()
+
+
+def schedule_audit_cleanup(now: float | None = None) -> threading.Thread | None:
+    """Start the 30-day audit cleanup in the background, at most once a day per process.
+
+    PL360: the cleanup only ran from ensure_ready(), which only the dashboard calls, so MCP
+    executions never pruned audit/ and it kept growing. Execution entry points call this
+    instead; it never blocks them, and a failed run is logged, not raised.
+    """
+    global _audit_cleanup_last
+    now = time.time() if now is None else now
+    with _audit_cleanup_lock:
+        if now - _audit_cleanup_last < _AUDIT_CLEANUP_EVERY_SEC:
+            return None
+        _audit_cleanup_last = now
+
+    def run() -> None:
+        try:
+            cleanup_old_audits()
+        except Exception:
+            _LOGGER.exception('审计清理失败')
+
+    worker = threading.Thread(target=run, name='cgi-audit-cleanup', daemon=True)
+    worker.start()
+    return worker
 
 
 def ensure_ready(dcc: str = 'maya') -> tuple[bool, str]:
@@ -792,11 +847,8 @@ def ensure_ready(dcc: str = 'maya') -> tuple[bool, str]:
     if not ok:
         return False, err
 
-    # 3. 顺便清理过期审计日志（非阻塞，异常不影响主流程）
-    try:
-        cleanup_old_audits()
-    except Exception:
-        pass
+    # 3. 顺便清理过期审计日志（后台跑、每天最多一次，异常不影响主流程）
+    schedule_audit_cleanup()
 
     return True, ''
 
@@ -805,13 +857,48 @@ def ensure_ready(dcc: str = 'maya') -> tuple[bool, str]:
 # 审计日志清理（按日期目录，保留 30 天）
 # ═══════════════════════════════════════════════════
 
-def cleanup_old_audits(max_age_days: int = 30):
-    """清理超过 max_age_days 天的审计日志目录"""
+_AUDIT_CITATION = None
+
+
+def cited_audit_paths(project_root: Path | None = None) -> set[str] | None:
+    """Audit paths that capability manifests cite as verification evidence.
+
+    Returns None when no manifest exists or any manifest cannot be read, so the
+    caller deletes nothing rather than treating an unread citation as absent.
+    Citations are normalised without a trailing slash.
+    """
+    import re
+
+    global _AUDIT_CITATION
+    if _AUDIT_CITATION is None:
+        _AUDIT_CITATION = re.compile(r'audit/[A-Za-z0-9_./-]+')
+    from cgi_pipeline.paths import CAPABILITIES_ROOT
+    root = (Path(project_root) / 'src' / 'cgi_pipeline' / 'capabilities'
+            if project_root else CAPABILITIES_ROOT)
+    cited: set[str] = set()
+    read_any = False
+    for manifest in root.rglob('capability.yaml'):
+        try:
+            text = manifest.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            return None
+        read_any = True
+        cited.update(match.rstrip('.,)').rstrip('/') for match in _AUDIT_CITATION.findall(text))
+    return cited if read_any else None
+
+
+def cleanup_old_audits(max_age_days: int = 30, project_root: Path | None = None):
+    """清理超过 max_age_days 天的审计日志；被 capability.yaml 引作验证证据的文件和日期目录保留。"""
     import datetime
     import shutil
 
-    audit_dir = PROJECT_ROOT / 'audit'
+    root = Path(project_root or PROJECT_ROOT)
+    audit_dir = root / 'audit'
     if not audit_dir.exists():
+        return
+    cited = cited_audit_paths(root)
+    if cited is None:
+        _LOGGER.warning('读不到 capability.yaml，跳过审计清理以免删掉被引用的证据')
         return
 
     cutoff = datetime.date.today() - datetime.timedelta(days=max_age_days)
@@ -821,14 +908,20 @@ def cleanup_old_audits(max_age_days: int = 30):
         if entry.is_dir() and len(entry.name) == 10:
             try:
                 dir_date = datetime.date.fromisoformat(entry.name)
-                if dir_date < cutoff:
-                    shutil.rmtree(entry)
-                    removed += 1
             except ValueError:
                 continue  # 非日期格式的目录跳过
+            if dir_date >= cutoff:
+                continue
+            folder = f'audit/{entry.name}'
+            if any(path == folder or path.startswith(folder + '/') for path in cited):
+                continue  # 目录本身或里面的文件被引用，整目录保留
+            shutil.rmtree(entry)
+            removed += 1
 
     # 清理根目录下的扁平审计文件（旧格式遗留）
     for f in audit_dir.glob('*.json'):
+        if f'audit/{f.name}' in cited:
+            continue
         try:
             mtime = datetime.date.fromtimestamp(f.stat().st_mtime)
             if mtime < cutoff:

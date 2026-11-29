@@ -41,7 +41,7 @@ recovery:
 - Start the requested DCC or pass an explicit returned port to the next API.
 help:
   summary: Discover one or more currently reachable Maya, Blender, or Unreal sessions.
-  usage: 'execute_api(pipeline.session.discover, params={dcc: maya})'
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Call before foreground inspection or UE editor control when the target session is not explicit.
   safety: Read-only transport discovery; it never opens or changes a scene.
 tests:

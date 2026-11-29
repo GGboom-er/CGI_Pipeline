@@ -1,0 +1,76 @@
+version: 1.0.0
+executor: maya
+capability: rigging.skin
+stages:
+- rigging
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+statuses:
+- SUCCESS
+- ERROR
+errors:
+  MAYA_SKIN_OPERATION_FAILED: Invalid mesh, binding, influence or weight data; see
+    receipt error.
+recovery:
+- Inspect the exact binding and influences; correct the explicit request before retrying.
+tests:
+  contract: tests/test_skin_cluster_tools.py
+  smoke: Independent Maya disposable scene and native undo/redo.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_skin_cluster_tools.py
+api_id: maya.rig.skin.initialize_weights
+operation: initialize_weights
+targets:
+- skin_weights
+- mesh
+- joint
+access: write
+effects:
+  scene_write: Sets requested vertices to root=1 and every other existing influence=0.
+    Keeps all influences and DQ blend weights.
+modes:
+- apply
+inputs:
+  mesh:
+    type: string
+    required: true
+    description: Exact output mesh transform or shape.
+  skin_cluster:
+    type: string
+    default: ''
+    description: Explicit skinCluster when the mesh has multiple bindings.
+  root:
+    type: string
+    required: true
+    description: Exact existing influence to receive all weights.
+  vertices:
+    type: array
+    default: []
+    description: Unique vertex indices; empty initializes the whole mesh.
+preconditions:
+- Root already belongs to this binding. Changed locked weights are rejected. Native
+  undo enabled.
+idempotent: true
+outputs:
+  skin_cluster: Resolved binding.
+  shape: Output shape.
+  root: Resolved initialization joint.
+  count: Initialized vertices.
+  influence_count: Retained influences.
+  verification: Full requested-array readback error.
+help:
+  summary: Initialize all or selected vertices to one influence with native array
+    undo/redo.
+  usage: Use api_help.scoped_calls and bind the exact session.
+  scenario: Deterministic Root_M baseline before mathematical weighting.
+  safety: Uses the shared MFnSkinCluster array writer and preserves DQ blend data.
+handler: cgi_pipeline.capabilities.maya.rig.skin.core:initialize_weights

@@ -38,7 +38,6 @@
       "step_id": "compare_pre",
       "parameters": {
         "input_source": "{{outputs.export_abc.output_path}}",
-        "output_path": "{{input.info_dir}}/{{outputs.resolve_files.result.rig_stem}}_pre_compare_result.json",
         "cache_group": "{{outputs.fix_hierarchy_pre.result.active_rig_root}}",
         "label_source": "tex",
         "label_target": "rig"
@@ -46,11 +45,19 @@
       "api_id": "maya.asset.maya_compare_asset_in_scene"
     },
     {
+      "step_id": "mark_pre",
+      "api_id": "maya.asset.mark_nonrig_meshes",
+      "parameters": {
+        "meshes": "{{outputs.compare_pre.nonrig_meshes}}"
+      }
+    },
+    {
       "step_id": "sync",
       "parameters": {
         "source_abc": "{{outputs.export_abc.output_path}}",
         "compare_result": "{{outputs.compare_pre.compare_result}}",
-        "cache_group": "{{outputs.fix_hierarchy_pre.result.active_rig_root}}"
+        "cache_group": "{{outputs.fix_hierarchy_pre.result.active_rig_root}}",
+        "preserve_display": true
       },
       "api_id": "maya.rig.maya_sync_rig_incremental"
     },
@@ -87,7 +94,6 @@
       "step_id": "verify",
       "parameters": {
         "input_source": "{{outputs.export_abc.output_path}}",
-        "output_path": "{{input.info_dir}}/{{outputs.resolve_files.result.rig_stem}}_post_compare_result.json",
         "cache_group": "{{outputs.fix_hierarchy_pre.result.active_rig_root}}",
         "label_source": "tex",
         "label_target": "rig_post"
@@ -95,10 +101,35 @@
       "api_id": "maya.asset.maya_compare_asset_in_scene"
     },
     {
+      "step_id": "mark_post",
+      "api_id": "maya.asset.mark_nonrig_meshes",
+      "parameters": {
+        "meshes": "{{outputs.verify.nonrig_meshes}}"
+      }
+    },
+    {
       "step_id": "save",
-      "when": {"save_result": true},
+      "when": {
+        "save_result": true
+      },
       "parameters": {},
       "api_id": "maya.asset.save_scene"
+    },
+    {
+      "step_id": "report_pre",
+      "api_id": "pipeline.asset.write_compare_result",
+      "parameters": {
+        "compare_result": "{{outputs.compare_pre.compare_result}}",
+        "output_path": "{{input.info_dir}}/{{outputs.resolve_files.result.rig_stem}}_pre_compare_result.json"
+      }
+    },
+    {
+      "step_id": "report_post",
+      "api_id": "pipeline.asset.write_compare_result",
+      "parameters": {
+        "compare_result": "{{outputs.verify.compare_result}}",
+        "output_path": "{{input.info_dir}}/{{outputs.resolve_files.result.rig_stem}}_post_compare_result.json"
+      }
     }
   ]
 }

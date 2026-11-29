@@ -9,15 +9,43 @@
 # MFnMesh，并用同一映射写入 UV 与 face-varying normals。本 reader 在数据层
 # 做相同转换，所有下游 Maya 构建路径直接消费转换后的数组。
 
+import array
+import ctypes
+import base64
 import math
+import sys
+import zlib
 import os
-from alembic.Abc import IArchive
+from alembic.Abc import IArchive, IStringProperty, IStringArrayProperty
 from alembic.AbcGeom import GeometryScope, IPolyMesh, IXform
 
 
 def _open_archive(abc_path: str):
-    """打开 ABC 文件（自动检测 Ogawa/HDF5 格式）。"""
-    return IArchive(abc_path)
+    """Open the exact file through the native Alembic filename boundary.
+
+    Maya 2025.3/Python 3.11.4's Windows binding was measured to pass narrow
+    filenames to the system ACP (936 in that run), not UTF-8. This is a verified
+    runtime boundary, not an upstream Unicode-path guarantee. ASCII/non-Windows
+    calls retain their original form; unsupported names fail without copying,
+    renaming, replacing characters or opening a different file.
+    """
+    path = os.fspath(abc_path)
+    if os.name != 'nt' or not isinstance(path, str) or path.isascii():
+        return IArchive(path)
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f'ABC 文件不存在: {path}')
+    code_page = int(ctypes.windll.kernel32.GetACP())
+    encoding = f'cp{code_page}'
+    try:
+        native_path = path.encode(encoding, errors='strict')
+        if native_path.decode(encoding, errors='strict') != path:
+            raise ValueError('Filename does not round-trip through the system ACP')
+    except (UnicodeError, LookupError, ValueError) as exc:
+        raise ValueError(
+            f'Windows native Alembic cannot represent this exact filename in system ACP {code_page}; '
+            f'no alternate file was opened: {path}'
+        ) from exc
+    return IArchive(native_path)
 
 
 def _traverse(obj, parent_path="", parent_matrix=None):
@@ -94,7 +122,7 @@ def _reverse_per_face(face_counts, values):
     return reversed_values
 
 
-def validate_normals_fv(normals_fv, expected_corners=None):
+def validate_normals_fv(normals_fv, expected_corners=None, *, allow_zero_normals=False):
     """Validate explicit corner normals; only None/[] mean absent normals."""
     if normals_fv is None:
         return []
@@ -109,9 +137,10 @@ def validate_normals_fv(normals_fv, expected_corners=None):
         raise ValueError('normals_fv length must match face corner count * 3')
     if not all(math.isfinite(value) for value in values):
         raise ValueError('normals_fv contains non-finite values')
-    for index in range(0, len(values), 3):
-        if math.hypot(*values[index:index + 3]) == 0:
-            raise ValueError(f'normals_fv has zero-length normal at corner {index // 3}')
+    if not allow_zero_normals:
+        for index in range(0, len(values), 3):
+            if math.hypot(*values[index:index + 3]) == 0:
+                raise ValueError(f'normals_fv has zero-length normal at corner {index // 3}')
     return values
 
 
@@ -156,14 +185,17 @@ def _normal_transform_matrix(matrix):
     return [[value / coefficient_scale for value in row] for row in normal_matrix]
 
 
-def transform_normals_fv(normals_fv, matrix, expected_corners=None):
+def transform_normals_fv(normals_fv, matrix, expected_corners=None, *, allow_zero_normals=False):
     """Move corner normals into the same space as points, then normalize."""
     normal_matrix = _normal_transform_matrix(matrix)
-    values = validate_normals_fv(normals_fv, expected_corners)
+    values = validate_normals_fv(normals_fv, expected_corners, allow_zero_normals=allow_zero_normals)
     result = []
     for index in range(0, len(values), 3):
         normal = values[index:index + 3]
         magnitude = max(abs(component) for component in normal)
+        if magnitude == 0:
+            result.extend(normal)
+            continue
         normal = [component / magnitude for component in normal]
         transformed = [sum(normal[row] * normal_matrix[row][col] for row in range(3))
                        for col in range(3)]
@@ -174,17 +206,17 @@ def transform_normals_fv(normals_fv, matrix, expected_corners=None):
     return result
 
 
-def validate_mesh_entry(mesh_data):
+def validate_mesh_entry(mesh_data, *, allow_zero_normals=False):
     """Preflight complete asset_info geometry before any scene mutation."""
     if not isinstance(mesh_data, dict):
         raise ValueError('mesh entry must be a dict')
     try:
-        _validate_mesh_entry(mesh_data)
+        _validate_mesh_entry(mesh_data, allow_zero_normals)
     except (TypeError, OverflowError) as exc:
         raise ValueError(f'invalid mesh array data: {exc}') from exc
 
 
-def _validate_mesh_entry(mesh_data):
+def _validate_mesh_entry(mesh_data, allow_zero_normals):
     vertices = mesh_data.get('vertices')
     positions = mesh_data.get('vert_positions', [])
     if not isinstance(vertices, int) or isinstance(vertices, bool) or vertices < 0:
@@ -210,10 +242,10 @@ def _validate_mesh_entry(mesh_data):
         if any(not isinstance(n, int) or isinstance(n, bool) or not 0 <= n < len(u_values)
                for n in uv_indices):
             raise ValueError('uv_indices contains an invalid UV index')
-    validate_normals_fv(mesh_data.get('normals_fv'), len(indices))
+    validate_normals_fv(mesh_data.get('normals_fv'), len(indices), allow_zero_normals=allow_zero_normals)
 
 
-def _read_normals_fv(normal_param, corner_count):
+def _read_normals_fv(normal_param, corner_count, *, allow_zero_normals=False):
     """Read supported authored normals without treating damaged data as absent."""
     if not normal_param.valid():
         return []
@@ -229,11 +261,12 @@ def _read_normals_fv(normal_param, corner_count):
         if len(indices) != corner_count or any(not 0 <= n < len(values) for n in indices):
             raise ValueError('authored normal indices do not match face corners or value range')
         values = [values[index] for index in indices]
-    return validate_normals_fv([float(c) for normal in values for c in normal], corner_count)
+    return validate_normals_fv([float(c) for normal in values for c in normal], corner_count,
+                               allow_zero_normals=allow_zero_normals)
 
 
 def _convert_face_order_for_maya(
-        face_counts, face_indices, uv_indices=None, normals_fv=None):
+        face_counts, face_indices, uv_indices=None, normals_fv=None, *, allow_zero_normals=False):
     """复刻 Maya AbcImport 的逐面索引映射。
 
     normals_fv 是展平的 xyz 三元组。合法缺失允许自动法线；损坏的
@@ -245,7 +278,8 @@ def _convert_face_order_for_maya(
     if maya_uv_indices:
         maya_uv_indices = _reverse_per_face(face_counts, maya_uv_indices)
 
-    maya_normals_fv = validate_normals_fv(normals_fv, len(maya_face_indices))
+    maya_normals_fv = validate_normals_fv(normals_fv, len(maya_face_indices),
+                                          allow_zero_normals=allow_zero_normals)
     if maya_normals_fv:
         normal_triples = [
             maya_normals_fv[i:i + 3]
@@ -259,7 +293,7 @@ def _convert_face_order_for_maya(
         ]
     return maya_face_indices, maya_uv_indices, maya_normals_fv
 
-def read_abc_as_info(abc_path: str, lightweight: bool = False) -> dict:
+def read_abc_as_info(abc_path: str, lightweight: bool = False, *, allow_zero_normals=False) -> dict:
     """
     直接读取 ABC 文件，返回 asset_info dict。
 
@@ -364,8 +398,8 @@ def read_abc_as_info(abc_path: str, lightweight: bool = False) -> dict:
         face_indices = list(sample.getFaceIndices())
         try:
             normals_fv = transform_normals_fv(
-                _read_normals_fv(normal_param, len(face_indices)), world_matrix,
-                len(face_indices)
+                _read_normals_fv(normal_param, len(face_indices), allow_zero_normals=allow_zero_normals),
+                world_matrix, len(face_indices), allow_zero_normals=allow_zero_normals
             )
         except ValueError as exc:
             raise ValueError(f'{display_path}: {exc}') from exc
@@ -373,7 +407,7 @@ def read_abc_as_info(abc_path: str, lightweight: bool = False) -> dict:
         # Maya AbcImport 对 Alembic polygon 固定逐面逆序；UV 和显式法线必须
         # 使用同一 face-vertex 映射。这里不判断封闭性，也不猜测“外侧”。
         face_indices, uv_indices, normals_fv = _convert_face_order_for_maya(
-            face_counts, face_indices, uv_indices, normals_fv
+            face_counts, face_indices, uv_indices, normals_fv, allow_zero_normals=allow_zero_normals
         )
 
         # 材质名称（从 FaceSet 提取）
@@ -390,8 +424,38 @@ def read_abc_as_info(abc_path: str, lightweight: bool = False) -> dict:
             'uv_indices': uv_indices,
             'normals_fv': normals_fv,
         }
+        parent = obj.getParent()
+        if IXform.matches(parent.getHeader()):
+            props = IXform(parent.getParent(), parent.getName()).getSchema().getUserProperties()
+            normal_key = 'cgiGeneratedCornerNormalsV1'
+            normal_header = props.getPropertyHeader(normal_key) if props.valid() and not normals_fv else None
+            if normal_header:
+                prop = (IStringArrayProperty(props, normal_key).getValue()[0] if normal_header.isArray()
+                        else IStringProperty(props, normal_key).getValue())
+                packed = zlib.decompress(base64.b64decode(prop, validate=True))
+                if len(packed) != len(face_indices) * 12:
+                    raise ValueError(f'{display_path}: invalid generated corner normal count')
+                values = array.array('f')
+                values.frombytes(packed)
+                if sys.byteorder != 'little':
+                    values.byteswap()
+                meshes[display_path]['normals_fv'] = transform_normals_fv(
+                    values, world_matrix, len(face_indices), allow_zero_normals=allow_zero_normals)
+            key = 'cgiSourceMeshEdgesV1'
+            header = props.getPropertyHeader(key) if props.valid() else None
+            if header:
+                import json
+                value = (IStringArrayProperty(props, key).getValue()[0] if header.isArray()
+                         else IStringProperty(props, key).getValue())
+                edges = json.loads(value)
+                if not isinstance(edges, list) or any(
+                        not isinstance(edge, list) or len(edge) != 2 or edge[0] == edge[1]
+                        or any(type(v) is not int or not 0 <= v < len(positions) for v in edge)
+                        for edge in edges):
+                    raise ValueError(f'{display_path}: invalid Blender edge connectivity')
+                meshes[display_path]['source_edges'] = edges
         try:
-            validate_mesh_entry(meshes[display_path])
+            validate_mesh_entry(meshes[display_path], allow_zero_normals=allow_zero_normals)
         except ValueError as exc:
             raise ValueError(f'{display_path}: {exc}') from exc
 

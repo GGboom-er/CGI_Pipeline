@@ -28,7 +28,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {MAYA_BATCH_OPERATION_FAILED: Snapshot failed.}
 recovery: [Narrow roots or reduce traversal bounds.]
-help: {summary: Capture a bounded Maya graph snapshot., usage: "execute_api(maya.scene.graph.snapshot_bounded, params={roots})", scenario: Compare MFace graph before and after a change., safety: Read-only and bounded.}
+help: {summary: Capture a bounded Maya graph snapshot., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Compare MFace graph before and after a change., safety: Read-only and bounded.}
 tests: {contract: tests/test_scene_batch_apis.py, smoke: Foreground MFace graph snapshot.}
 implementation: {status: implemented, module: maya.scene_batch:snapshot_graph_bounded}
 verification: {level: live_tested, evidence: [tests/test_scene_batch_apis.py, tests/test_maya_graph_bounds.py, audit/chain-c69daed7.json, projects/default/PL294/work/foreground_oracle_receipt.json]}

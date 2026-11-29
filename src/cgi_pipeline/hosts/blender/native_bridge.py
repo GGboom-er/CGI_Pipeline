@@ -29,6 +29,10 @@ MAX_FRAME = 16 * 1024 * 1024
 class NativeBridgeError(RuntimeError):
     """A CGI host transport or lifecycle error; original cause is preserved."""
 
+    def __init__(self, message, *, may_have_sent=False):
+        super().__init__(message)
+        self.may_have_sent = may_have_sent
+
 
 def _validate_port(port: int) -> int:
     if type(port) is not int or not 1 <= port <= 65535:
@@ -80,19 +84,21 @@ def send_request(port: int, message: dict, timeout: float) -> dict:
         raise ValueError("CGI request must be an object")
     payload = {**message, "deadline_unix": time.time() + timeout}
     deadline = time.monotonic() + timeout
+    sent = False
     try:
         packet = _encode(payload)
         with socket.create_connection((HOST, port), timeout=timeout) as connection:
             connection.settimeout(max(0.001, deadline - time.monotonic()))
+            sent = True
             connection.sendall(packet)
             return _receive(connection, deadline)
     except (OSError, ValueError, TypeError, ConnectionError) as exc:
-        raise NativeBridgeError(f"CGI Blender request on port {port} failed: {exc}") from exc
+        raise NativeBridgeError(f"CGI Blender request on port {port} failed: {exc}", may_have_sent=sent) from exc
 
 
-def _failure(exc: BaseException, stdout: str = "", stderr: str = "") -> dict:
+def _failure(exc: BaseException, stdout: str = "", stderr: str = "", *, started=None) -> dict:
     return {"status": "error", "message": "".join(traceback.format_exception(exc)),
-            "stdout": stdout, "stderr": stderr}
+            "stdout": stdout, "stderr": stderr, "started": started}
 
 
 @dataclass
@@ -133,7 +139,7 @@ class _Bridge:
                 break
             with job.lock:
                 if job.cancelled or time.time() >= job.deadline or self.closed.is_set():
-                    job.response = _failure(TimeoutError("Request expired before execution"))
+                    job.response = _failure(TimeoutError("Request expired before execution"), started=False)
                     job.done.set()
                     continue
                 job.started = True
@@ -154,7 +160,7 @@ class _Bridge:
             return {"status": "ok", "result": result,
                     "stdout": stdout.getvalue(), "stderr": stderr.getvalue()}
         except BaseException as exc:
-            return _failure(exc, stdout.getvalue(), stderr.getvalue())
+            return _failure(exc, stdout.getvalue(), stderr.getvalue(), started=True)
 
     def accept(self):
         while not self.closed.is_set():
@@ -172,6 +178,7 @@ class _Bridge:
             threading.Thread(target=self.handle, args=(connection,), daemon=True).start()
 
     def handle(self, connection):
+        job = None
         try:
             message = _receive(connection, time.monotonic() + 2)
             if message.get("type") not in ("health", "execute"):
@@ -196,7 +203,7 @@ class _Bridge:
         except Exception as exc:
             try:
                 connection.settimeout(1)
-                connection.sendall(_encode(_failure(exc)))
+                connection.sendall(_encode(_failure(exc, started=job.started if job is not None else False)))
             except OSError:
                 pass
         finally:
@@ -218,7 +225,7 @@ class _Bridge:
             except queue.Empty:
                 break
             job.cancelled = True
-            job.response = _failure(NativeBridgeError("CGI Blender host stopped"))
+            job.response = _failure(NativeBridgeError("CGI Blender host stopped"), started=False)
             job.done.set()
         if self.thread.is_alive():
             self.thread.join(timeout=0.3)

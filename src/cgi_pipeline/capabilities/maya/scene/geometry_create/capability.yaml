@@ -1,0 +1,90 @@
+api_id: maya.scene.geometry.create
+version: 1.2.5
+executor: maya
+capability: scene.geometry
+operation: create
+stages:
+- modeling
+- rigging
+- animation
+targets:
+- geometry
+- mesh
+- shape
+access: write
+effects:
+  scene_write: Create exact native mesh/open NURBS data with native undo/redo.
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+modes:
+- apply
+inputs:
+  kind:
+    type: string
+    required: true
+    choices:
+    - mesh
+    - nurbsCurve
+    - nurbsSurface
+  name:
+    type: string
+    required: true
+  parent:
+    type: string
+    default: ''
+  data:
+    type: object
+    default: {}
+    description: Exactly one of data/data_path. Finite points Nx3 or NURBS Nx4 including
+      rational w; mesh polygon_counts and polygon_vertices; NURBS degree/knots; surfaces
+      degree_u/v, cv_count_u/v, knots_u/v. U-major CV order, V fastest. Native centimeter
+      coordinates and Maya knot convention (CV count + degree - 1). Open NURBS forms
+      only. Points are in created object space; NURBS degrees 1..7. Full native point/topology/knot
+      readback is verified; mesh positions allow native float precision.
+  data_path:
+    type: string
+    default: ''
+preconditions:
+- Unique explicit transform leaf name and an unambiguous optional parent; one exact
+  array source.
+- Array files stay under managed projects/runs, allow_pickle=False, no overwriting
+  output artifacts.
+idempotent: false
+outputs:
+  transform: Created owned transform path.
+  shape: Created non-intermediate geometry shape.
+  kind: mesh, nurbsCurve or nurbsSurface.
+  point_count: Full vertex/CV count.
+statuses:
+- SUCCESS
+- ERROR
+errors:
+  MAYA_BATCH_OPERATION_FAILED: Geometry input, native operation, or IO failed.
+recovery:
+- Inspect exact identity, topology, knots and explicit managed array path; do not
+  replay unknown writes.
+help:
+  summary: Create exact native geometry from validated arrays.
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  safety: Writes use an undoable native command; inspection does not mutate scene.
+  scenario: Full-model rig authoring and lossless array round trips through registered
+    capabilities.
+tests:
+  contract: tests/test_binding_api_repair.py
+  smoke: PL342 isolated Maya2025.3 full-model public API validation.
+implementation:
+  status: implemented
+verification:
+  level: live_tested
+  evidence:
+  - tests/test_binding_api_repair.py
+  - docs/maya_binding_api.md
+  - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
+  scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits
+    and exact cases are in the audit report.
+handler: cgi_pipeline.capabilities.maya.scene_geometry_ops:create

@@ -41,7 +41,7 @@ def execute_local(api_id: str, params: Mapping[str, Any] | None = None, *, host:
             api_id, spec["version"], "ERROR", started_at,
             error_code="HOST_SURFACE_UNSUPPORTED",
             error=f"{api_id} cannot execute locally in host={host}",
-            recovery_hint="Use api.help to inspect surfaces or call client.execute for service execution.",
+            recovery_hint="Use api.help to inspect surfaces or call client.call for service execution.",
         )
     raw_context = dict(context or {})
     raw_context.update({"host": host, "execution_mode": "local"})

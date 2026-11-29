@@ -20,6 +20,19 @@ class FakeCmds:
         self.selection = []
         self.attrs = {"|root.visibility": 1}
 
+    def undoInfo(self, **kwargs):
+        if kwargs.get('query') and kwargs.get('state'):
+            return True
+        if kwargs.get('openChunk'):
+            from copy import deepcopy
+            self.saved = deepcopy((self.nodes, self.attrs))
+            self.chunk_name = kwargs['chunkName']
+        if kwargs.get('query') and kwargs.get('undoName'):
+            return self.chunk_name
+
+    def undo(self):
+        self.nodes, self.attrs = self.saved
+
     def ls(self, value=None, **kwargs):
         if kwargs.get("selection"):
             return list(self.selection)

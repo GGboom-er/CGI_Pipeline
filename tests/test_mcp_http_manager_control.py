@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "bin" / "mcp_http_control.ps1"
 MANAGER = ROOT / "bin" / "manage_mcp_http.ps1"
+REGISTERED_PYTHON = json.loads((ROOT / ".mcp.json").read_text("utf-8"))["mcpServers"]["cgi_pipeline"]["command"]
 POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
 
 
@@ -60,7 +61,7 @@ $fakeProcess=[pscustomobject]@{{Id=424242;StartTime=[datetime]'2026-01-01T00:00:
 $fakeProcess | Add-Member ScriptMethod WaitForExit {{param($ms) $script:calls.Add('wait');return $script:exitResult}}
 $script:identity=[pscustomobject]@{{valid=$true;process=$fakeProcess;managed_server_path='fixture.py'}}
 function Get-ManagedIdentity {{param([switch]$RequireListener,[switch]$AllowRepositoryRelocation) return $script:identity}}
-function Resolve-PythonPath {{return {_quote(ROOT.parents[3] / '.conda_envs' / 'brain' / 'python.exe')}}}
+function Resolve-PythonPath {{return {_quote(REGISTERED_PYTHON)}}}
 $env:PYTHONPATH={_quote(ROOT / 'src')};$env:PYTHONDONTWRITEBYTECODE='1'
 function ConvertTo-UtcTicks {{param($Value)
     if($Value -is [datetime]){{return $Value.ToUniversalTime().Ticks}}

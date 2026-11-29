@@ -11,17 +11,27 @@ import pytest
 class FakeCmds:
     def __init__(self, scene=''):
         self.scene, self.calls, self.failure = scene, [], None
+        self.modified = True
+    def ls(self, *args, **kwargs): return []
+    def currentTime(self, **kwargs): return 1
 
-    def file(self, **kwargs):
+    def file(self, *args, **kwargs):
         if kwargs.get('query'):
+            if kwargs.get('modified'):
+                return self.modified
             return self.scene
         self.calls.append(kwargs)
         if 'rename' in kwargs:
             self.scene = kwargs['rename']
+        if 'modified' in kwargs:
+            self.modified = kwargs['modified']
         if kwargs.get('save'):
             if self.failure:
                 raise RuntimeError(self.failure)
             Path(self.scene).write_bytes(b'saved Maya scene')
+            self.modified = False
+        if kwargs.get('exportAll'):
+            Path(args[0]).write_bytes(b'whole-memory snapshot')
 
 
 @pytest.fixture
@@ -89,3 +99,43 @@ def test_maya_lock_failure_does_not_rename_or_overwrite(tmp_path, maya_save, mon
     result = module.execute({'parameters': {}})
     assert result['status'] == 'ERROR' and 'lock timeout' in result['error']
     assert cmds.calls == [] and original.read_bytes() == b'original'
+
+
+def test_active_proxy_trial_refuses_save_before_renaming(tmp_path, maya_save, monkeypatch):
+    from cgi_pipeline.capabilities.maya.asset.proxy_rig import trial_session
+    module,cmds=maya_save
+    cmds.scene=str(tmp_path/'projects'/'scene.ma')
+    monkeypatch.setattr(trial_session,'active',lambda c:['trial'])
+    result=module.execute({'parameters':{}})
+    assert result['status']=='BLOCKED' and cmds.calls==[]
+
+
+def test_snapshot_preserves_outside_source_identity_and_dirty_state(tmp_path, maya_save):
+    module, cmds = maya_save
+    original = tmp_path/'outside.ma'; original.write_bytes(b'production source')
+    cmds.scene = str(original)
+    target = tmp_path/'projects'/'test'/'snapshot.ma'
+    result = module.execute({'parameters': {'action': 'snapshot', 'save_path': str(target)}})
+    assert result['status'] == 'SUCCESS', result
+    assert result['output']['source_before'] == result['output']['source_after']
+    assert cmds.scene == str(original) and cmds.modified is True
+    assert original.read_bytes() == b'production source'
+    assert target.read_bytes() == b'whole-memory snapshot'
+    assert cmds.calls == [{'exportAll': True, 'force': False, 'type': 'mayaAscii'}]
+
+
+def test_snapshot_refuses_missing_or_outside_destination_before_export(tmp_path, maya_save):
+    module, cmds = maya_save
+    for value in ['', str(tmp_path/'outside.ma')]:
+        result = module.execute({'parameters': {'action': 'snapshot', 'save_path': value}})
+        assert result['status'] == 'ERROR' and cmds.calls == []
+
+
+def test_failed_save_restores_named_source_session(tmp_path, maya_save):
+    module, cmds = maya_save
+    original = tmp_path/'projects'/'old.ma'; original.parent.mkdir()
+    original.write_bytes(b'old source'); cmds.scene = str(original); cmds.failure = 'disk write failed'
+    result = module.execute({'parameters': {'save_path': str(original.with_name('new.ma'))}})
+    assert result['status'] == 'ERROR', result
+    assert cmds.scene == str(original) and cmds.modified is True
+    assert original.read_bytes() == b'old source'

@@ -38,7 +38,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {MAYA_RIG_IK_MANAGE_FAILED: "Validation, native mutation, type readback, or rollback failed."}
 recovery: [Use a valid joint chain or existing ikHandle and retry.]
-help: {summary: Create, blend, or delete native Maya RP and SC IK handles., usage: "execute_api(maya.rig.ik.manage, params={action, start_joint, end_joint})", scenario: Build reusable IK relationships without selection state., safety: Joint ancestry and node types are checked before success.}
+help: {summary: Create, blend, or delete native Maya RP and SC IK handles., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Build reusable IK relationships without selection state., safety: Joint ancestry and node types are checked before success.}
 tests: {contract: tests/test_maya_rig_p1_batch3.py, smoke: Maya 2025.3 foreground create/blend/delete then undo.}
 implementation: {status: implemented}
 verification: {level: contract_tested, evidence: [tests/test_maya_rig_p1_batch3.py]}

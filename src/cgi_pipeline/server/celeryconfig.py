@@ -1,11 +1,13 @@
 # cgi_pipeline/server/celeryconfig.py
 # ── CGI Pipeline 单队列配置 ──
-import os
 from dotenv import load_dotenv
-load_dotenv()
 
-broker_url             = os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/0')
-result_backend         = os.getenv('REDIS_RESULT_URL', 'redis://127.0.0.1:6379/1')
+from cgi_pipeline.core.redis_runtime import redis_urls
+from cgi_pipeline.paths import REPOSITORY_ROOT
+
+load_dotenv(REPOSITORY_ROOT / '.env')
+
+broker_url, result_backend = redis_urls()
 
 # 启动时重试 broker 连接：扛 redis 尚未就绪/重启竞态（Celery 6.0 起默认关，显式开）
 broker_connection_retry_on_startup = True

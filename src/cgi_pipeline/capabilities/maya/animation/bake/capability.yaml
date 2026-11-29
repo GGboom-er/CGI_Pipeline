@@ -39,7 +39,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {MAYA_ANIMATION_OPERATION_FAILED: "Bake inputs, native command, or key readback failed."}
 recovery: [A failed bake rolls back its Maya undo chunk; explicit constraints are never deleted by this API.]
-help: {summary: "Bake bounded explicit Maya attributes to keyframes.", usage: "execute_api(maya.animation.bake, params={action, nodes, attributes, start_time, end_time})", scenario: "Bake constraints or simulation before export while retaining explicit rig nodes.", safety: "One undo chunk; simulation uses a tighter cap and preserve_outside_keys defaults true."}
+help: {summary: "Bake bounded explicit Maya attributes to keyframes.", usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: "Bake constraints or simulation before export while retaining explicit rig nodes.", safety: "One undo chunk; simulation uses a tighter cap and preserve_outside_keys defaults true."}
 tests: {contract: tests/test_maya_animation_p1_batch2.py, smoke: "Foreground bake and undo on disposable animation nodes."}
 implementation: {status: implemented}
 verification: {level: contract_tested, evidence: [tests/test_maya_animation_p1_batch2.py]}

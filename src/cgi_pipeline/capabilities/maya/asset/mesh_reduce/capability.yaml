@@ -10,6 +10,7 @@ access: destructive
 effects:
   scene_read: Reads exact UUID-guarded meshes, binding contexts, per-face materials, UV corners and full native weight rows.
   scene_write: Creates clean reduced or combined outputs, preserves supplied source transforms by default, native skin binding and compatible visibility drivers. Explicit group.consume_inputs=true combines supplied derived inputs directly and removes them after successful readback. No scene open or save.
+  file_write: Numerical analysis and construction branches write requests, arrays, results and logs under their managed solver workdirs.
   host_state_write: Restores surviving selection; requires Maya main thread and enabled native undo.
 execution_modes: [local, background, foreground]
 surfaces: [maya, service]
@@ -71,7 +72,7 @@ recovery:
 - Never retry a failed or ambiguous operation until its rollback outcome is known.
 help:
   summary: Reusable Maya Reduce and Combine Skinning batches with clean outputs, source preservation and loss-aware verification.
-  usage: 'execute_api(maya.asset.mesh_reduce, params={mode: reduce, entries: [...]})'
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Independent selected-mesh reduction or deterministic Proxy Rig geometry steps; AI decides category policy outside this operation.
   safety: Sources retained unless group.consume_inputs is explicitly true for already-derived inputs. No global delete-history or scene cleanup.
 implementation: {status: implemented}

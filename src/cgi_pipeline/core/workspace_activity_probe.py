@@ -11,6 +11,7 @@ from pathlib import Path
 import psutil
 
 from cgi_pipeline.core import run_archive, service_manager as services, workspace
+from cgi_pipeline.core.redis_runtime import DEFAULT_REDIS_PORT
 from cgi_pipeline.core.runtime_pool import RuntimePool
 from cgi_pipeline.core.runtime_services import RuntimeService
 from cgi_pipeline.core.runtime_state import process_state, owned_inventory, publication_complete
@@ -146,7 +147,7 @@ def broker_configuration(nodes, app=None):
         refuse('ACTIVITY_UNKNOWN', 'A configured queue identity is missing.')
     expected = sorted(prefix + queue + (Channel.sep + str(priority) if priority else '')
                       for queue in queues for priority in steps)
-    return {'identity': {'host': connection.hostname, 'port': connection.port or 6379,
+    return {'identity': {'host': connection.hostname, 'port': connection.port or DEFAULT_REDIS_PORT,
                          'db': int(connection.virtual_host or 0)}, 'expected_queue_keys': expected}
 
 

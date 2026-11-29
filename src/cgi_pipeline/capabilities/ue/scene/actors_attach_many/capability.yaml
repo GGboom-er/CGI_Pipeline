@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: "Invalid actor, parent, or attach failure."}
 recovery: [Use object paths and undo the transaction if needed.]
-help: {summary: Attach UE actors to parents., usage: "execute_api(ue.scene.actors.attach_many, params={items})", scenario: Edit bounded actor hierarchy., safety: Preserves world transform and is undoable.}
+help: {summary: Attach UE actors to parents., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Edit bounded actor hierarchy., safety: Preserves world transform and is undoable.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor attach and undo.}
 handler: cgi_pipeline.capabilities.ue.scene_core:attach_actors_many
 implementation: {status: implemented}

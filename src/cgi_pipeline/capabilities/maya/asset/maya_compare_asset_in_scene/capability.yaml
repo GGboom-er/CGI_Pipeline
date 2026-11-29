@@ -1,5 +1,5 @@
 api_id: maya.asset.maya_compare_asset_in_scene
-version: 1.0.2
+version: 2.0.0
 name: maya_compare_abc_to_scene_geometry
 executor: maya
 capability: asset.compare
@@ -10,12 +10,10 @@ stages:
 targets:
 - asset
 - mesh
-access: write
+access: read
 effects:
   scene_read: Compares source metadata with current scene geometry.
   file_read: Reads source metadata and archive inputs.
-  scene_write: When nonrig_meshes are found, creates the persistent NoneRig display layer and adds those members.
-  file_write: Writes compare_result.json.
 execution_modes:
 - local
 - background
@@ -28,16 +26,12 @@ modes:
 inputs:
   input_source:
     type: string
-    default: ''
+    required: true
     description: source 侧 ABC 或 _info.json。workflow 传 blender_export_abc 的 output_path。
   cache_group:
     type: string
     description: 必填。当前 Maya target rig 场景中的几何根组，由项目配置或 workflow 传入。
     required: true
-  output_path:
-    type: string
-    default: ''
-    description: compare_result.json 输出路径。为空时从任务沙盒 .info 自动推导。
   label_source:
     type: string
     default: ''
@@ -52,8 +46,6 @@ preconditions:
 - 后台模式由 CGI Worker 打开或复用对应 DCC 场景。
 idempotent: true
 outputs:
-  output_path: Actual operation output path; present only when this branch produces
-    or identifies a file.
   matched_total: 'Optional by action: matched total returned by the source implementation.'
   matched_same: 'Optional by action: matched same returned by the source implementation.'
   matched_different: 'Optional by action: matched different returned by the source
@@ -93,9 +85,9 @@ recovery:
 - 读取 api_help 获取参数、前置条件和输出。
 - 失败时检查任务报告中的错误与恢复建议。
 help:
-  summary: 在当前已打开的 target rig Maya 场景内采集指定 cache_group 的 ShapeOrig 几何信息，读取 source 侧 ABC 或 _info.json，调用统一 compare 算法并写出 compare_result.json。用于只看差异或为后续 maya_sync_rig_incremental 提供拼装决策。
-  usage: execute_api(maya.asset.maya_compare_asset_in_scene, params={...})
-  scenario: 在当前已打开的 target rig Maya 场景内采集指定 cache_group 的 ShapeOrig 几何信息，读取 source 侧 ABC 或 _info.json，调用统一 compare 算法并写出 compare_result.json。用于只看差异或为后续 maya_sync_rig_incremental 提供拼装决策。
+  summary: 在当前已打开的 target rig Maya 场景内采集指定 cache_group 的 ShapeOrig 几何信息，读取 source 侧 ABC 或 _info.json，返回 compare_result.v1 与未绑定 mesh 的完整 DAG 路径。用于只看差异或为后续 maya_sync_rig_incremental 提供拼装决策。
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: 在当前已打开的 target rig Maya 场景内采集指定 cache_group 的 ShapeOrig 几何信息，读取 source 侧 ABC 或 _info.json，返回 compare_result.v1 与未绑定 mesh 的完整 DAG 路径。用于只看差异或为后续 maya_sync_rig_incremental 提供拼装决策。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:
   contract: api.registry loads this manifest and api.runner validates its receipt.

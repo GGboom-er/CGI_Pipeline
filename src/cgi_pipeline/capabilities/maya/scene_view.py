@@ -136,8 +136,10 @@ def inspection_display(cmds, panel, targets, *, rotation=(0, 0, 0), near_clip=1.
         cmds.refresh(force=True)
         yield {"matrix": cmds.xform(transform, q=True, matrix=True, worldSpace=True),
                "width": cmds.getAttr(shape + ".orthographicWidth"), "near_clip": near_clip, 'aspect':aspect,
-               "view_transform": "Un-tone-mapped (sRGB)", "two_sided_lighting": True,
-               "light_intensity": 1., "targets": list(targets)}
+               "view_transform": cmds.colorManagementPrefs(q=True, viewTransformName=True),
+               "two_sided_lighting": cmds.modelEditor(panel, q=True, twoSidedLighting=True),
+               "light_intensity": cmds.getAttr(light) if cmds.objExists(light) else None,
+               "targets": list(targets)}
     finally:
         for plug, value in attribute_before.items():
             cmds.setAttr(plug, value)

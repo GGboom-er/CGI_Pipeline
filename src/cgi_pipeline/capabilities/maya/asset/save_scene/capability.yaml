@@ -1,5 +1,5 @@
 api_id: maya.asset.save_scene
-version: 1.0.2
+version: 1.2.0
 name: maya_save_scene_as_next_version
 executor: maya
 capability: scene.file
@@ -12,9 +12,11 @@ targets:
 - scene_file
 access: write
 effects:
-  file_write: Selects the next available version and saves the scene while holding the shared directory .version_lock
-    through a real operating-system lock. Lock failure or timeout refuses the save.
-  host_state_write: Changes the current scene filename to the allocated version.
+  file_write: Selects the next available version and saves the scene while holding
+    the shared directory .version_lock through a real operating-system lock. Lock
+    failure or timeout refuses the save.
+  host_state_write: save changes current filename and dirty state; snapshot checks
+    that current filename, dirty state, selection and frame remain unchanged.
 execution_modes:
 - local
 - background
@@ -28,11 +30,26 @@ inputs:
   save_path:
     type: string
     default: ''
-    description: 可选。为空时使用当前已命名场景路径；当前及目标路径须位于 CGI projects/ 或 runs/ 管理根下，受保护路径拒绝。
+    description: 'save: optional managed destination; snapshot: required absolute
+      managed .ma/.mb destination. Existing targets are versioned, never overwritten.'
+  action:
+    type: string
+    default: save
+    choices:
+    - save
+    - snapshot
+    - finish
+    description: save versions and renames a managed current scene; snapshot exports
+      all current memory to a new managed file and preserves source filename/dirty
+      state/selection/frame.
+  verified_sha256: {type: string, default: '', description: "finish only. SHA-256 of the accepted final file after reopening and checking the task deliverable."}
 preconditions:
-- 当前已打开场景；未命名场景须显式提供 save_path。当前场景（若已命名）及保存目标均须位于 CGI projects/ 或 runs/ 管理根下，且不属于 protected path。
-- 后台 workspace 的 scene_action=continue 可续接同一驻留场景并保留未保存修改，无须每次重传 source_path；场景 owner 丢失时须显式 scene_action=open 恢复已保存源，不会重放前序
-  API。
+- Final task acceptance uses scoped save_scene action=finish with save_path and verified_sha256. The service rechecks the file and exact owned session, preserves any later dirty state in a separate recovery snapshot, and verifies process exit. External Maya stays open. Intermediate saves use save or snapshot.
+- save requires managed current scene (or unnamed) and managed target; snapshot reads
+  current memory from any source location, writes only a new managed target and never
+  saves or renames the source.
+- 后台 workspace 的 scene_action=continue 可续接同一驻留场景并保留未保存修改，无须每次重传 source_path；场景 owner
+  丢失时须显式 scene_action=open 恢复已保存源，不会重放前序 API。
 - 保存路径限制按 projects/ 与 runs/ 管理根检查，不是当前 run_dir 的跨任务权限隔离。
 - 目标存在时自动升版本，不覆盖已有文件。与 Blender 保存共用同目录 .version_lock 的真实 OS 锁；无法加锁或超时则报错，不会无锁保存。
 idempotent: false
@@ -43,6 +60,9 @@ outputs:
   summary: Optional framework operation summary; present when the adapter supplies
     one.
   items: Optional framework item records; present when the adapter supplies them.
+  source_before: snapshot-only current scene identity/dirty state/selection/frame
+    before export.
+  source_after: snapshot-only verified unchanged source state after export.
 statuses:
 - SUCCESS
 - PARTIAL
@@ -58,13 +78,26 @@ recovery:
 - 读取 api_help 获取参数、前置条件和输出。
 - 失败时检查任务报告中的错误与恢复建议。
 help:
-  summary: 保存当前内存场景到 CGI projects/runs 管理根内；目标存在时自动升版本，返回实际 output.output_path。workspace continue 可保留未保存修改；Maya/Blender 保存使用共享目录 OS 锁。
-  usage: execute_api(maya.asset.save_scene, params={...})
-  scenario: 独立保存当前 Maya 场景；后台可在同一 workspace 中继续编辑后显式保存。当前与目标均受 projects/runs 管理根及 protected path 检查，不限于当前 run_dir。
+  summary: Versioned managed save, or whole-memory snapshot export preserving the
+    source scene state.
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: 独立保存当前 Maya 场景；后台可在同一 workspace 中继续编辑后显式保存。当前与目标均受 projects/runs 管理根及
+    protected path 检查，不限于当前 run_dir。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:
   contract: api.registry loads this manifest and api.runner validates its receipt.
   smoke: 代表性 workflow 统一验收。
-implementation: {status: implemented, module: save_scene.save_scene}
-verification: {level: contract_tested, evidence: [tests/test_maya_asset_remaining_contracts.py, tests/test_maya_save_scene.py, tests/test_scene_files.py]}
+implementation:
+  status: implemented
+  module: save_scene.save_scene
+verification:
+  level: live_tested
+  evidence:
+  - tests/test_maya_asset_remaining_contracts.py
+  - tests/test_maya_save_scene.py
+  - tests/test_scene_files.py
+  - docs/maya_binding_api.md
+  - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
+  scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits
+    and exact cases are in the audit report.
 handler: cgi_pipeline.capabilities.maya.asset.save_scene.adapter:execute

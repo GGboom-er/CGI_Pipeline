@@ -47,14 +47,17 @@ sampling occurs. Final output inspect/apply still performs full weight checks.
     rows, identities, shapes = [], set(), set()
     remaining = ng_engine.MAX_WEIGHT_VALUES
     for name in skins:
-        name, _, shape, _, count, paths = ng_engine._access(name, cmds, om, oma, remaining)
+        name, skin, shape, component, count, paths = ng_engine._access(name, cmds, om, oma, remaining)
         remaining -= count * len(paths)
         identity, shape_id = cmds.ls(name, uuid=True)[0], cmds.ls(shape.fullPathName(), uuid=True)[0]
         if identity in identities or shape_id in shapes:
             raise ValueError("duplicate skinCluster or shared source mesh in batch")
         identities.add(identity)
         shapes.add(shape_id)
-        snapshot = {"name": name, "attrs": {"skinningMethod": cmds.getAttr(name + ".skinningMethod")}}
+        method = cmds.getAttr(name + ".skinningMethod")
+        snapshot = {"name": name, "count": count, "attrs": {"skinningMethod": method}}
+        if method == 2:
+            snapshot["blend_weights"] = skin.getBlendWeights(shape, component)
         scene.preflight(snapshot, {"mode": "inspect"}, cmds)
         rows.append({"skin_cluster": name, "mesh": shape.fullPathName(), "vertex_count": count,
                      "influence_count": len(paths), "uuid": identity})

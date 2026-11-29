@@ -78,7 +78,7 @@ def test_input_contract_uses_same_hyphen_path_and_full_placeholder_definition():
 def test_control_variant_enumerator_skips_only_explicit_rejects():
     compiler = importlib.import_module('cgi_pipeline.core.workflow_compiler')
     variants = list(compiler.iter_workflow_variants(engine.load_workflow('tex_to_rig_verify_and_sync')))
-    assert sorted(len(plan['steps']) for _, plan in variants) == [5, 9, 10, 11, 12]
+    assert sorted(len(plan['steps']) for _, plan in variants) == [5, 13, 14, 15, 16]
     raw = {'parameters': {'mode': {'type': 'string', 'default': 'a'}}, 'steps': [
         {'step_id': 'read', 'api_id': 'maya.scene.selection.get', 'when': {'mode': 'a'}}]}
     with pytest.raises(ValueError, match='enumerat'):

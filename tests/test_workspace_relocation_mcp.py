@@ -18,9 +18,7 @@ def test_registered_public_request_separates_business_and_storage(relocation_cas
     monkeypatch.setattr(internals, '_ensure_worker', lambda *args: pytest.fail('Control must not start any worker.'))
     async def run():
         async with Client(make_server()) as client:
-            response = await client.call_tool('execute_api', {'params': dict(api_id=move.API_ID,
-                project=project, workspace_project='default', business_task_id='MAINT', workspace_id='MAINT',
-                execution_mode='background', wait=True, params={**c.params, 'mode': mode})}, raise_on_error=False)
+            response = await client.call_tool(('preview_relocation' if mode == 'preview' else 'relocate_workspace'), {'workspace': dict(project=project, workspace_project='default', business_task_id='MAINT', workspace_id='MAINT'), 'detail': True, 'params': {**c.params, 'mode': mode}}, raise_on_error=False)
             value = response.structured_content
             assert value['status'] == 'SUCCESS', value
             original_id = value['task_id']
@@ -55,9 +53,7 @@ def test_public_unknown_response_recovers_original_id_without_replay(relocation_
         monkeypatch.setattr(internals, '_append_submission_audit', lambda *a, **k: (_ for _ in ()).throw(OSError('outer append lost')))
     async def run():
         async with Client(make_server()) as client:
-            response = await client.call_tool('execute_api', {'params': dict(api_id=move.API_ID,
-                project='default', workspace_project='default', business_task_id='MAINT', workspace_id='MAINT',
-                execution_mode='background', params=c.params)}, raise_on_error=False)
+            response = await client.call_tool('relocate_workspace', {'workspace': dict(project='default', workspace_project='default', business_task_id='MAINT', workspace_id='MAINT'), 'detail': True, 'params': c.params}, raise_on_error=False)
             assert response.is_error
         monkeypatch.setattr('cgi_pipeline.core.progress.get_latest_state', lambda *args: pytest.fail('Recovery must not depend on Redis.'))
         async with Client(make_server()) as replacement:

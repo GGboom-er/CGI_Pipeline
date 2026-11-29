@@ -106,7 +106,7 @@ def test_rpyc_rejects_malformed_response_and_invalidates_connection(response):
         return json.dumps(response)
     conn = SimpleNamespace(execute=lambda code: None, namespace={'_cgi_run_batch_json': object(), '_cgi_run_api_json': object()},
                            modules={'maya.utils': SimpleNamespace(executeInMainThreadWithResult=execute_main)})
-    worker = MayaCommandPortWorker.__new__(MayaCommandPortWorker)
+    worker = MayaCommandPortWorker(port=7123)
     worker._conn = conn
     worker._ensure_connection = lambda: conn
     with pytest.raises(RuntimeError, match='invalid batch response'):
@@ -210,9 +210,9 @@ def test_foreground_rejects_truncated_success_without_retry(monkeypatch):
     response = foreground_client.submit_foreground_batch_task({
         'task_id': 'test', 'api_context': {'foreground_port': 7123},
         'api_chain': [{'api_id': 'test'}] * 3})
-    assert response['status'] == 'ERROR'
-    assert 'aggregate status' in response['detail']
-    assert audits[-1][1] == 'ERROR'
+    assert response['status'] == 'NEEDS_ATTENTION'
+    assert 'aggregate status' in response['detail']['error']
+    assert audits[-1][1] == 'NEEDS_ATTENTION'
     assert len(calls) == 1
 
 
@@ -297,12 +297,16 @@ def test_nonpositive_timeout_waits_without_replay(tmp_path, monkeypatch, worker_
 
 def test_maya_exit_keeps_single_error_and_batch_exception(tmp_path, monkeypatch):
     worker = ipc_worker(tmp_path, monkeypatch, MayaWorker)
-    worker.process = SimpleNamespace(poll=lambda: 7, returncode=7)
+    worker.process = SimpleNamespace(pid=123, poll=lambda: 7, returncode=7)
+    worker.temp_dir = tmp_path / 'temp'
+    worker._stderr_log = (tmp_path / 'maya.log').open('w')
     payload = {'task_id': 'task', 'api_id': 'test.api'}
     assert worker.run_api(payload) == {
         'status': 'ERROR', 'detail': 'Maya 进程已退出 (exit code: 7)，任务 task 中断'}
     with pytest.raises(RuntimeError, match='Maya 进程已退出'):
         worker.run_batch([payload])
+    assert worker.exit_report['status'] == 'ERROR' and worker.exit_report['exit_code'] == 7
+    assert not worker.cmd_file.parent.exists()
 
 
 def test_blender_checks_live_process_before_accepting_result(tmp_path, monkeypatch):
@@ -318,7 +322,9 @@ def test_blender_checks_live_process_before_accepting_result(tmp_path, monkeypat
 def test_blender_exit_ends_unbounded_ipc_wait(tmp_path, monkeypatch, batch):
     worker = ipc_worker(tmp_path, monkeypatch, BlenderWorker)
     exits, waits = iter((None, 17)), []
-    worker.process = SimpleNamespace(poll=lambda: next(exits, 17), returncode=17)
+    worker.process = SimpleNamespace(pid=42, poll=lambda: next(exits, 17), returncode=17)
+    worker.temp_dir = tmp_path / 'temp'
+    worker._stderr_log = (tmp_path / 'blender.log').open('w')
     def one_wait(interval):
         waits.append(interval)
         assert len(waits) == 1, 'dead Blender must not keep waiting without a timeout'
@@ -382,3 +388,15 @@ def test_warm_shutdown_keeps_transport_until_real_recycle(tmp_path, monkeypatch)
     proxy.shutdown()
     assert not worker.cmd_file.parent.exists() and not worker.result_dir.exists()
     assert not pool
+
+
+def test_maya_shutdown_reports_native_process_crash(tmp_path, monkeypatch):
+    worker=ipc_worker(tmp_path,monkeypatch,MayaWorker)
+    class Process:
+        def __init__(self):self.code=None
+        def poll(self):return self.code
+        def wait(self,timeout):self.code=0xC0000005;return self.code
+    worker.process=Process()
+    with pytest.raises(RuntimeError,match='exited abnormally'):
+        worker.shutdown()
+    assert not worker.cmd_file.parent.exists()

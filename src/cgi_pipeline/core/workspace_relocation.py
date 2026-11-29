@@ -19,7 +19,7 @@ from cgi_pipeline.core.workspace_adoption_evidence import (
     digest_file, file_bytes, inventory, local_chain, local_stat, read_sealed,
 )
 
-API_ID, VERSION = 'pipeline.workspace.relocate', '1.1.0'
+API_ID, VERSION = 'pipeline.workspace.relocate', '1.2.0'
 PATH_FIELDS = ('run_dir', 'operation_dir', 'report_path', 'workspace_report_path', 'info_dir', 'manifest_path')
 
 
@@ -34,8 +34,9 @@ from cgi_pipeline.core.workspace_relocation_foreground import validate_confirmat
 def _native_records(maintenance, task_id, receipt):
     paths = workspace.operation_paths(maintenance, task_id)
     paths['operation_dir'].mkdir(parents=True, exist_ok=True)
+    namespace = workspace._read(maintenance / '.info/run_state.json')['project']
     state = dict(task_id=task_id, workspace_id=maintenance.name, business_task_id=maintenance.name,
-        project=maintenance.parent.name, workspace_project=maintenance.parent.name,
+        project=namespace, workspace_project=namespace,
         run_dir=str(maintenance), operation_dir=str(paths['operation_dir']), report_path=str(paths['report']),
         kind='api', api_id=API_ID, status='SUCCESS', submitted_at=time.time())
     _exclusive(paths['state'], state)
@@ -53,9 +54,9 @@ def relocate_workspace(params, context, *, checkpoint=None):
     workspace._validate_id(task_id)
     maintenance_id = context.extras.get('workspace_id', '')
     maintenance_business = context.extras.get('business_task_id', '')
-    maintenance = workspace._resolve(maintenance_id, workspace.workspace_project(
-        {'project': context.project, **context.extras}), maintenance_business)
-    workspace.verify_workspace_identity(maintenance, maintenance_id, maintenance.parent.name, maintenance_business)
+    namespace = workspace.workspace_project({'project': context.project, **context.extras})
+    maintenance = workspace._resolve(maintenance_id, namespace, maintenance_business)
+    workspace.verify_workspace_identity(maintenance, maintenance_id, namespace, maintenance_business)
     if maintenance.name != maintenance_id or maintenance_business != maintenance_id:
         refuse('IDENTITY_INVALID', 'Relocation requires a canonical stable maintenance task workspace.')
     if params['mode'] == 'reconcile':
@@ -248,7 +249,7 @@ def verify_relocation_commit(maintenance_root, relocation_task_id, receipt_manif
             refuse('RECOVERY_INVALID', 'Prepared native operation record changed.')
     state, receipt = workspace._read(paths['state']), workspace._read(paths['result'])
     receipt_version = receipt.get('api_version')
-    if receipt_version not in ('1.0.0', VERSION):
+    if receipt_version not in ('1.0.0', '1.1.0', VERSION):
         refuse('RECOVERY_INVALID', 'Original relocation receipt has an unsupported API version.')
     validate_receipt(receipt, api_id=API_ID, api_version=receipt_version)
     if (state.get('task_id') != relocation_task_id or state.get('status') != 'SUCCESS'
@@ -256,7 +257,8 @@ def verify_relocation_commit(maintenance_root, relocation_task_id, receipt_manif
             or receipt.get('output', {}).get('binding') != binding
             or receipt.get('output', {}).get('receipt_manifest_sha256') != receipt_manifest_sha256):
         refuse('RECOVERY_INVALID', 'Original operation did not commit this binding.')
-    workspace.verify_workspace_identity(maintenance, maintenance.name, maintenance.parent.name, proof['maintenance_business_task_id'])
+    namespace = workspace._read(maintenance / '.info/run_state.json')['project']
+    workspace.verify_workspace_identity(maintenance, maintenance.name, namespace, proof['maintenance_business_task_id'])
     from cgi_pipeline.core.workspace_relocation_view import report_view_status
     return {**proof, 'relocation_task_id': relocation_task_id, 'commit_witness_sha256': receipt_manifest_sha256,
             'report_view_status': report_view_status(proof, journal),
@@ -291,9 +293,21 @@ def relocation_for_root(root):
     """Resolve a committed historical root without scanning or changing files."""
     root = Path(root).absolute()
     base = (run_archive.PROJECT_ROOT / 'projects').absolute()
-    if not root.is_relative_to(base) or len(root.relative_to(base).parts) != 2:
+    if not root.is_relative_to(base) or len(root.relative_to(base).parts) not in (2, 3):
         return None
-    project, business = root.relative_to(base).parts
+    parts = root.relative_to(base).parts
+    project, business = '/'.join(parts[:-1]), parts[-1]
+    state_path = root / '.info/run_state.json'
+    if state_path.exists():
+        local_chain(state_path)
+        identity = workspace._read(state_path)
+        if identity.get('business_task_id') != business or identity.get('project') != project:
+            return None  # Anonymous workspaces use display-only date/asset directory names.
+    else:
+        try:
+            workspace._validate_id(business)
+        except workspace.WorkspaceError:
+            return None
     path = _route_path(project, business)
     if not path.exists():
         return None

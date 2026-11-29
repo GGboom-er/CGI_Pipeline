@@ -139,7 +139,7 @@ class _Cmds:
         self.undo_calls = []
 
     def ls(self, **kwargs):
-        return [] if kwargs.get("selection") else sorted(self.ids)
+        return [] if kwargs.get("selection") or kwargs.get("type") == "network" else sorted(self.ids)
 
     def undoInfo(self, **kwargs):
         self.undo_calls.append(kwargs)
@@ -227,8 +227,11 @@ def test_public_run_preflights_once_and_writes_build_report_once(monkeypatch, tm
     def write_report(root, label, data):
         # Serialize now, as the production writer does: report_write is only
         # known after this call and must not force a second full report write.
-        artifacts.append((label, json.loads(json.dumps(data))))
-        return str(root / (label + ".json"))
+        encoded = json.dumps(data)
+        artifacts.append((label, json.loads(encoded)))
+        path = root / (label + ".json")
+        path.write_text(encoded, encoding="utf-8")
+        return str(path)
 
     monkeypatch.setattr(core.safety, "write_report", write_report)
     status, result = core.run({"project": "ysj", "parameters": {"mode": mode,
@@ -243,7 +246,10 @@ def test_public_run_preflights_once_and_writes_build_report_once(monkeypatch, tm
     else:
         assert status == "PARTIAL"
         assert [label for label, _ in artifacts] == ["inventory", "build"]
+        from cgi_pipeline.capabilities.maya.asset.proxy_rig.delivery_gate import sha
         persisted = artifacts[-1][1]
+        inventory_path = tmp_path / "inventory.json"
+        assert persisted["source_inventory"] == {"path": str(inventory_path), "sha256": sha(inventory_path)}
         assert persisted["preflight"] == {"validated": True}
         assert "save" in persisted["timing_seconds"]
         assert "report_write" not in persisted["timing_seconds"]

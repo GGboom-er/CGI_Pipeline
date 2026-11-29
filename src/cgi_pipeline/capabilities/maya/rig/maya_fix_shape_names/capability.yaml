@@ -61,7 +61,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 规范化网格 Shape 的名称为 [模型名]Shape，将绑定或变形原始形重命名为 [模型名]ShapeOrig，并严格拔除没有任何连接的残渣死形节点。
-  usage: execute_api(maya.rig.maya_fix_shape_names, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 规范化网格 Shape 的名称为 [模型名]Shape，将绑定或变形原始形重命名为 [模型名]ShapeOrig，并严格拔除没有任何连接的残渣死形节点。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

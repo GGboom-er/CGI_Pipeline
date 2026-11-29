@@ -1,5 +1,5 @@
 api_id: maya.rig.maya_sync_rig_incremental
-version: 1.0.6
+version: 1.0.8
 name: maya_sync_abc_to_rig_cache
 executor: maya
 capability: rigging.sync
@@ -45,6 +45,10 @@ inputs:
     type: string
     default: cache
     description: target rig 几何根组。workflow 应从项目配置传入。
+  preserve_display:
+    type: boolean
+    default: false
+    description: 保留现有 Cache 分组节点与显隐控制。跨不同显隐范围、重建受控叶节点时，返回需明确的对应。
 preconditions:
 - 项目配置通过统一 config/{project}_config.json 接口加载。
 - 后台模式由 CGI Worker 打开或复用对应 DCC 场景。
@@ -67,6 +71,7 @@ outputs:
   source_info: 'Optional by action: source info returned by the source implementation.'
   cache_group: 'Optional by action: cache group returned by the source implementation.'
   normal_policy: Authored corner-normal authority; missing normals with identical topology copy native target mesh data to retain normal locks and edge smoothing.
+  display_preservation: Cache hierarchy retained and visibility mapping preflight completed for paired geometry.
   orig_tweak_cleanup: Successfully replaced intermediate Orig shapes and their verified zero-offset vertex count.
   summary: Optional framework operation summary; present when the adapter supplies
     one.
@@ -88,7 +93,7 @@ recovery:
 - 执行阶段失败不自动回滚，可能已部分修改场景；从干净原绑定重新打开后重跑，不保存为成功输出。
 help:
   summary: 在 target rig 场景中，依据前置 compare_result 和完整来源几何增量重建/更新 mesh。世界点与来源角点法线转换到真实目标局部空间；作者法线为权威，必要 UV/法线写入失败报错，不猜测外侧或自动翻面。
-  usage: execute_api(maya.rig.maya_sync_rig_incremental, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 在 target rig 场景中，依据前置 compare_result 和 source ABC 增量重建/更新 mesh（纯几何）。注入/重建时传 UV 与可用显式法线，面序固定对齐 Maya AbcImport，不猜测几何外侧。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

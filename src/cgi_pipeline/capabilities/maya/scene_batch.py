@@ -7,6 +7,7 @@ from collections import deque
 from typing import Any, Iterator
 
 from cgi_pipeline.contracts import ApiContext, make_api_receipt
+from .scene_transaction import items as mutation_items, mutate, set_value, equivalent
 
 
 def _identity(context: ApiContext, fallback: str) -> tuple[str, str]:
@@ -82,22 +83,34 @@ def set_attributes_many(params: dict, context: ApiContext) -> dict:
         return execute(params, context, "attributes")
     started = time.perf_counter(); cmds = _cmds(context)
     def run():
+        requested = mutation_items(params, default=500, hard_max=None)
         rows = []
-        for item in params["items"][:params["max_items"]]:
+        for item in requested:
             plug = f"{item['node']}.{item['attribute']}"
             if not cmds.objExists(plug):
                 raise ValueError(f"Plug does not exist: {plug}")
+        def apply():
+          for item in requested:
+            plug = f"{item['node']}.{item['attribute']}"
             old = cmds.getAttr(plug)
-            value = item.get("value")
-            value_type = item.get("type") or ""
-            if value_type:
-                cmds.setAttr(plug, value, type=value_type)
-            elif isinstance(value, (list, tuple)):
-                cmds.setAttr(plug, *value)
-            else:
-                cmds.setAttr(plug, value)
+            if item.get("locked") is False:
+                cmds.setAttr(plug, lock=False)
+            if "value" in item:
+                set_value(cmds, plug, item["value"], item.get("type") or "")
+                host_type = cmds.getAttr(plug, type=True)
+                rel = 1e-7 if host_type in {'float', 'float2', 'float3'} else 0
+                if not equivalent(cmds.getAttr(plug), item["value"], relative_tolerance=rel):
+                    raise RuntimeError(f"Attribute readback mismatch: {plug}")
+            for key, flag in (("keyable", "keyable"), ("channel_box", "channelBox"), ("locked", "lock")):
+                if key in item:
+                    if type(item[key]) is not bool:
+                        raise ValueError(f"{key} must be boolean")
+                    cmds.setAttr(plug, **{flag: item[key]})
+                    if bool(cmds.getAttr(plug, **{flag: True})) != item[key]:
+                        raise RuntimeError(f"Attribute metadata readback mismatch: {plug}.{key}")
             rows.append({"plug": plug, "before": old, "after": cmds.getAttr(plug)})
-        return {"items": rows, "count": len(rows)}
+          return {"items": rows, "count": len(rows), "truncated": False}
+        return mutate(cmds, "cgi_attributes_set", apply)
     return _receipt(context, "maya.scene.attributes.set_many", started, params, run)
 
 
@@ -149,17 +162,32 @@ def edit_connections_many(params: dict, context: ApiContext) -> dict:
     started = time.perf_counter(); cmds = _cmds(context)
     def run():
         rows = []
-        for item in params["items"][:params["max_items"]]:
+        requested = mutation_items(params, default=500, hard_max=None)
+        def apply():
+          for item in requested:
             source, destination = item["source"], item["destination"]
             if item["action"] == "connect":
                 cmds.connectAttr(source, destination, force=bool(item.get("force", False)))
             elif item["action"] == "disconnect":
-                cmds.disconnectAttr(source, destination)
+                if (hasattr(cmds, 'isConnected') and
+                    not cmds.isConnected(source, destination) and
+                    cmds.isConnected(source, destination, ignoreUnitConversion=True)):
+                    # Disconnect the actual destination edge; do not delete a
+                    # converter that can have other downstream consumers.
+                    actual_source = cmds.connectionInfo(destination, sourceFromDestination=True)
+                    cmds.disconnectAttr(actual_source, destination)
+                else:
+                    cmds.disconnectAttr(source, destination)
             else:
                 raise ValueError(f"Unsupported connection action: {item['action']}")
+            if hasattr(cmds, "isConnected"):
+                connected = bool(cmds.isConnected(source, destination, ignoreUnitConversion=True))
+                if connected != (item["action"] == "connect"):
+                    raise RuntimeError(f"Connection readback mismatch: {source} -> {destination}")
             rows.append({"action": item["action"], "source": source,
                          "destination": destination})
-        return {"items": rows, "count": len(rows)}
+          return {"items": rows, "count": len(rows), "truncated": False}
+        return mutate(cmds, "cgi_connections_edit", apply)
     return _receipt(context, "maya.scene.connections.edit_many", started, params, run)
 
 
@@ -197,17 +225,3 @@ def snapshot_graph_bounded(params: dict, context: ApiContext) -> dict:
                 "node_count": len(node_rows), "edge_count": len(edges),
                 "truncated": truncated}
     return _receipt(context, "maya.scene.graph.snapshot_bounded", started, params, run)
-
-
-def validate_graph_delta(params: dict, context: ApiContext) -> dict:
-    started = time.perf_counter()
-    def run():
-        before, after = params["before"], params["after"]
-        bn = {x["path"] for x in before.get("nodes", [])}; an = {x["path"] for x in after.get("nodes", [])}
-        be = {(x["source"], x["destination"]) for x in before.get("edges", [])}
-        ae = {(x["source"], x["destination"]) for x in after.get("edges", [])}
-        return {"added_nodes": sorted(an - bn), "removed_nodes": sorted(bn - an),
-                "added_edges": [{"source": a, "destination": b} for a, b in sorted(ae - be)],
-                "removed_edges": [{"source": a, "destination": b} for a, b in sorted(be - ae)],
-                "changed": bn != an or be != ae}
-    return _receipt(context, "maya.scene.graph.validate_delta", started, params, run)

@@ -16,13 +16,11 @@ import os
 import sys
 import importlib
 import threading
+import hashlib
 from contextlib import contextmanager
 
 # 只热重载第一方代码；bpy / maya.cmds 与已打开的场景是宿主自身状态，绝不能碰。
 _RELOAD_PREFIX = 'cgi_pipeline.'
-
-# 指纹只覆盖会改变执行行为的第一方源码目录。
-_FINGERPRINT_DIRS = ('capabilities', 'core')
 
 RELOAD_COMMAND = '__RELOAD__'
 
@@ -72,33 +70,25 @@ def _source_root() -> str:
 
 
 def source_fingerprint() -> str:
-    """算第一方源码指纹（文件数 + 最新 mtime + 总字节）。
+    """Hash first-party Python paths and contents, including framework modules.
 
-    生产环境源码不变则指纹不变，永不触发重载；开发期改任意 .py 即变。
-    只 stat 不读内容，成本是一次目录遍历。
+    Timestamps and aggregate sizes cannot identify same-size edits, deployment
+    tools preserving mtimes, or changes to a file older than the newest source.
+    Unreadable source is an error rather than permission to reuse stale code.
     """
     root = _source_root()
-    count = 0
-    newest = 0.0
-    total = 0
-    for sub in _FINGERPRINT_DIRS:
-        base = os.path.join(root, sub)
-        if not os.path.isdir(base):
-            continue
-        for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [d for d in dirnames if d != '__pycache__']
-            for name in filenames:
-                if not name.endswith('.py'):
-                    continue
-                try:
-                    st = os.stat(os.path.join(dirpath, name))
-                except OSError:
-                    continue
-                count += 1
-                total += st.st_size
-                if st.st_mtime > newest:
-                    newest = st.st_mtime
-    return f"{count}:{newest:.3f}:{total}"
+    digest = hashlib.sha256()
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d != '__pycache__')
+        for name in sorted(filenames):
+            if not name.endswith('.py'):
+                continue
+            path = os.path.join(dirpath, name)
+            relative = os.path.relpath(path, root).replace('\\', '/')
+            digest.update(relative.encode('utf-8') + b'\0')
+            with open(path, 'rb') as source:
+                digest.update(hashlib.sha256(source.read()).digest())
+    return digest.hexdigest()
 
 
 def evict_capability_modules() -> int:
@@ -113,5 +103,13 @@ def evict_capability_modules() -> int:
         and name != __name__
     ]
     for name in stale:
-        sys.modules.pop(name, None)
+        module = sys.modules.pop(name, None)
+        cached = getattr(module, '__cached__', None)
+        if cached and os.path.isfile(cached):
+            os.remove(cached)
+        parent_name, _, child = name.rpartition('.')
+        parent = sys.modules.get(parent_name)
+        if parent is not None and getattr(parent, child, None) is module:
+            delattr(parent, child)
+    importlib.invalidate_caches()
     return len(stale)

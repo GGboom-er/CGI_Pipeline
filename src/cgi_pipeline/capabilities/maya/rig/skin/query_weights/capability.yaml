@@ -1,5 +1,5 @@
 api_id: maya.rig.skin.query_weights
-version: 1.0.1
+version: 1.2.0
 executor: maya
 capability: rigging.skin
 operation: query
@@ -10,7 +10,9 @@ targets:
 - mesh
 access: read
 effects:
-  scene_read: Reads Maya skinCluster weights only. No scene data is changed.
+  scene_read: Native MFnSkinCluster.getWeights/getBlendWeights arrays in physical
+    influence order.
+  file_write: Optional no-overwrite managed NPZ artifact.
 execution_modes:
 - local
 - foreground
@@ -41,34 +43,69 @@ inputs:
     type: integer
     default: 50
     description: Safety bound for implicit or explicit vertex queries.
+  skin_cluster:
+    type: string
+    default: ''
+  all_vertices:
+    type: boolean
+    default: false
+  data_format:
+    type: string
+    default: rows
+    choices:
+    - rows
+    - arrays
+    - npz
+  output_path:
+    type: string
+    default: ''
 preconditions:
-- The mesh belongs to the selected Maya execution context.
-- The mesh has one readable skinCluster.
+- Exactly one readable skinCluster or an explicit validated skin_cluster.
+- Sampling budgets do not limit all_vertices=true full-array operations.
 idempotent: true
 outputs:
   shape: Resolved non-intermediate Maya mesh shape.
   skin_cluster: Skin cluster used for the query.
-  influences: 'Optional by action: influences returned by the source implementation.'
-  rows: Per-vertex sparse influence-to-weight maps.
-  vertex_count: 'Optional by action: vertex count returned by the source implementation.'
-  truncated: Whether max_vertices limited the requested result.
+  influences: Actual physical influence order, optionally filtered to one requested
+    influence.
+  rows: 'Optional for data_format=rows: sparse maps using minimum_weight.'
+  vertex_count: Full target mesh vertex count.
+  truncated: True only for an implicit sampled query shorter than the full mesh.
+  count: Number of returned vertices.
+  vertex_indices: 'Optional for arrays: complete returned component indices.'
+  weights: 'Optional for arrays: dense vertex by influence matrix.'
+  blend_weights: 'Optional for arrays: DQ blend weights.'
+  data_path: 'Optional for npz: exclusive managed array artifact.'
+  backend: MFnSkinCluster.getWeights.
 statuses:
 - SUCCESS
 - ERROR
 errors:
-  MAYA_CONTEXT_MISSING: The API was not dispatched through Maya.
-  SKIN_QUERY_FAILED: The mesh, skinCluster, vertex range, or influence is invalid.
+  MAYA_SKIN_OPERATION_FAILED: Target, component, native query or array IO failed.
 recovery:
-- Use pipeline.session.discover to select an interactive Maya session, or provide a source_path for background mode.
+- Use pipeline.session.discover to select an interactive Maya session, or provide
+  a source_path for background mode.
 - Query fewer vertices or set influence to inspect one joint.
 help:
-  summary: Read bounded skinCluster weights from one Maya mesh without modifying the scene.
-  usage: execute_api(maya.rig.skin.query_weights, params={mesh, vertices})
-  scenario: Inspect selected vertices or a short mesh sample before changing skin weights.
-  safety: Read-only. The handler runs on Maya's main thread through the existing adapter.
+  summary: Read skin and DQ blend arrays or a sparse sample, including whole-model
+    managed NPZ output.
+  usage: Use api_help.scoped_calls for the tool, branch and required bindings.
+  safety: Read-only scene access; explicit requests are never silently truncated.
+  scenario: Full-model rig authoring and lossless array round trips through registered
+    capabilities.
 tests:
   contract: tests/test_api_catalog_additions.py
-  smoke: Read-only query against a skinned test mesh in the final Maya integration check.
-implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_api_catalog_additions.py, tests/test_maya_rigging_contracts.py]}
+  smoke: Read-only query against a skinned test mesh in the final Maya integration
+    check.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_skin_cluster_tools.py
+  - tests/test_maya_p1_apis.py
+  - tests/test_maya_skin_copy_weights.py
+  - tests/test_maya_rigging_contracts.py
+  scope: SkinClusterTools consolidation; real Maya acceptance is recorded separately
+    after testing.
 handler: cgi_pipeline.capabilities.maya.rig.skin.query_weights.handler:execute

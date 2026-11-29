@@ -1,0 +1,44 @@
+api_id: maya.rig.prop.create
+version: 1.0.1
+executor: maya
+capability: rigging.prop
+operation: create
+stages: [rigging]
+targets: [rig, control]
+access: write
+effects:
+  scene_write: Organizes the existing cache, reuses the native CGI controller builder with Visibility locked and hidden, and wires both Prop display switches in one undo chunk.
+execution_modes: [foreground, local]
+surfaces: [maya, service]
+modes: [apply]
+inputs: {}
+preconditions:
+  - Native Maya undo is enabled.
+  - The unbound target has a unique Group and cache with at least one non-intermediate mesh.
+  - The reserved controller, joint and utility names must be free.
+idempotent: false
+outputs:
+  cache: Full path of the original model cache after organizing.
+  controls: Full paths of the two curve controllers.
+  joint: Full path of the PropJnt placeholder.
+  meshes: Exact non-intermediate mesh shape paths retained under the returned cache.
+  mesh_count: Number of non-intermediate meshes preserved under cache.
+statuses: [SUCCESS, ERROR]
+errors:
+  MAYA_PROP_CREATE_FAILED: Source, creation or readback check failed.
+recovery:
+  - Correct the reported hierarchy, name conflict or undo condition before retrying.
+help:
+  summary: Build the studio standard Maya prop framework with Main and Prop controls and PropJnt.
+  usage: Use the selected Maya session and the scoped edit_scene call with empty params.
+  scenario: Begin a confirmed prop rig task using the studio double-controller template.
+  safety: Creates the framework in the selected scene. Skinning, scene saves and animation are separate actions.
+tests:
+  contract: tests/test_api_registry.py
+  smoke: Maya standalone clean cache creation, controller visibility readback, collision refusal and undo.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  scope: Native CGI controller creation and fixed prop framework; standalone coverage includes default switches, duplicate refusal and undo.
+handler: cgi_pipeline.capabilities.maya.rig.prop.create.prop_create:create_prop

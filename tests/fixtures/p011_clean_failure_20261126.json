@@ -1,0 +1,34 @@
+{
+  "workflow_id": "p011_clean_failure_20261126",
+  "status": "active",
+  "runtime_lifecycle": "temporary",
+  "name": "P011 干净 Maya 失败收尾验收",
+  "description": "打开干净 Maya 沙盒场景，故意触发缺少 Cache 根的层级阻断。",
+  "source_resolution": {
+    "ext_filter": [
+      ".ma"
+    ],
+    "required": true,
+    "pipeline": "rig"
+  },
+  "steps": [
+    {
+      "parameters": {
+        "code": "from maya import cmds\nfrom pathlib import Path\nscene=cmds.file(query=True,sceneName=True)\nassert scene and Path(scene).stem.startswith(\"P011_clean_fixture_\")\nassert cmds.objExists(\"|p011CleanFixture\") and not cmds.objExists(\"|Group\")\nassert not bool(cmds.file(query=True,modified=True)), \"Maya reported unsaved scene changes\"\nresult={\"scene\":scene,\"dirty\":False,\"fixture\":\"|p011CleanFixture\"}",
+        "description": "只读确认干净 Maya 测试场景"
+      },
+      "step_id": "confirm_clean",
+      "api_id": "maya.asset.exec_code"
+    },
+    {
+      "parameters": {
+        "phase": "post_sync",
+        "block_on_fail": true,
+        "stage": "rig",
+        "block_extra_top_nodes": false
+      },
+      "step_id": "reject_missing_cache",
+      "api_id": "maya.rig.maya_check_asset_hierarchy"
+    }
+  ]
+}

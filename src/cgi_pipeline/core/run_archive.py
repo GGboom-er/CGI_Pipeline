@@ -15,6 +15,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from cgi_pipeline.core.bootstrap import cfg as _cfg
+from cgi_pipeline.core import workspace_storage
+from cgi_pipeline.core.redis_runtime import broker_client
+from cgi_pipeline.core.workspace_storage import validate_namespace
 
 logger = logging.getLogger(__name__)
 
@@ -37,16 +40,27 @@ def _find_existing_run_dir(wf_id: str, project: str = None,
     """Redis 不可用时，通过 .info/run_state.json 找回同一 task 的沙盒。"""
     if not wf_id or not project:
         return None
-    project_dir = PROJECT_ROOT / 'projects' / _safe_segment(project, 'default')
+    if project == workspace_storage.RIG_UPDATE_NAMESPACE:
+        from cgi_pipeline.core.workspace import WorkspaceError, _validate_id, _validate_run_identity
+        _validate_id(wf_id)
+        candidate = workspace_storage.rig_update_workspace_for(wf_id)
+        if candidate is None:
+            raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'YSJ rig update requires workspace ID <chr or prp>-<asset_name>.')
+        if workspace_storage.rig_update_workspace_at(candidate) != candidate:
+            raise WorkspaceError('WORKSPACE_PATH_INVALID', 'Configured YSJ rig update path is not canonical.')
+        if not (candidate / '.info' / 'run_state.json').is_file():
+            return None
+        return _validate_run_identity(candidate, wf_id, project, business_task_id)[0]
+    project_dir = PROJECT_ROOT / 'projects' / validate_namespace(project)
     if not project_dir.exists():
         return None
+    from cgi_pipeline.core.workspace import WorkspaceError, _read, _validate_run_identity
     for state_path in project_dir.glob('*/.info/run_state.json'):
         try:
-            data = json.loads(state_path.read_text(encoding='utf-8'))
-        except Exception:
+            data = _read(state_path)
+        except (OSError, ValueError, WorkspaceError):
             continue
-        if isinstance(data, dict) and data.get('wf_id') == wf_id:
-            from cgi_pipeline.core.workspace import _validate_run_identity
+        if data.get('wf_id') == wf_id:
             return _validate_run_identity(state_path.parent.parent, wf_id, project, business_task_id)[0]
     return None
 
@@ -91,23 +105,23 @@ def allocation_lock():
 
 def create_run_dir(wf_id: str, project: str = None, asset_name: str = None,
                    submitted_at: float = None, *, directory_name: str = None,
-                   business_task_id: str = None) -> Path:
-    from cgi_pipeline.core.workspace import WorkspaceError, _validate_id
+                   business_task_id: str = None, asset_type: str = '') -> Path:
+    from cgi_pipeline.core.workspace import _validate_id, workspace_project
     _validate_id(wf_id)
     if business_task_id:
         _validate_id(business_task_id)
-    if project is not None and (not project or any(char in project for char in '/\\:') or project in ('.', '..')):
-        raise WorkspaceError('WORKSPACE_PROJECT_INVALID', 'Invalid project key.')
+    if project is not None:
+        project = workspace_project({'workspace_project': project})
     with allocation_lock():
         return _create_run_dir_locked(
             wf_id, project, asset_name, submitted_at,
-            directory_name=directory_name, business_task_id=business_task_id,
+            directory_name=directory_name, business_task_id=business_task_id, asset_type=asset_type,
         )
 
 
 def _create_run_dir_locked(wf_id: str, project: str = None, asset_name: str = None,
                            submitted_at: float = None, *, directory_name: str = None,
-                           business_task_id: str = None) -> Path:
+                           business_task_id: str = None, asset_type: str = '') -> Path:
     """
     创建任务沙盒(Task Sandbox)目录。
     为了保证稳定，如果多次调用同一 wf_id，应返回相同的目录。
@@ -116,18 +130,10 @@ def _create_run_dir_locked(wf_id: str, project: str = None, asset_name: str = No
     """
     import datetime
 
-    from cgi_pipeline.core.workspace import _validate_run_identity, _validate_workspace_location
+    from cgi_pipeline.core.workspace import WorkspaceError, _validate_run_identity, _validate_workspace_location
     # Redis is only a location hint. Validate identity before touching its target;
     # cache/identity failures must not disappear into the Redis availability path.
-    from cgi_pipeline.core.service_manager import is_redis_alive
-    cached_dir = None
-    try:
-        import redis
-        if is_redis_alive():
-            r = redis.Redis(host='127.0.0.1', port=6379, db=0, decode_responses=True)
-            cached_dir = r.hget(f'wf:{wf_id}:state', 'sandbox_dir')
-    except Exception:
-        pass
+    cached_dir = _cached_run_dir(wf_id)
     if cached_dir:
         return _validate_run_identity(cached_dir, wf_id, project, business_task_id or '')[0]
 
@@ -135,8 +141,21 @@ def _create_run_dir_locked(wf_id: str, project: str = None, asset_name: str = No
     if existing:
         return existing
 
-    if directory_name:
-        safe_project = _safe_segment(project, 'default')
+    if project == workspace_storage.RIG_UPDATE_NAMESPACE:
+        if directory_name != wf_id or business_task_id != wf_id:
+            raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'YSJ rig update requires a stable business task.')
+        if asset_type not in workspace_storage.RIG_UPDATE_CATEGORIES:
+            raise WorkspaceError('WORKSPACE_ASSET_TYPE_REQUIRED',
+                                 'Set asset_type to chr or prp on the first YSJ rig update stage_scene call.')
+        if asset_name == 'untitled' or not workspace_storage.rig_update_asset_segment(asset_name):
+            raise WorkspaceError('WORKSPACE_ASSET_NAME_INVALID', 'Supply the resolved YSJ asset name.')
+        if wf_id != f'{asset_type}-{asset_name}':
+            raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'YSJ rig update ID does not match the asset category and name.')
+        run_dir = workspace_storage.rig_update_workspace_for(wf_id)
+        if run_dir.exists():
+            return _validate_run_identity(run_dir, wf_id, project, business_task_id)[0]
+    elif directory_name:
+        safe_project = validate_namespace(project or 'default')
         safe_directory = _safe_segment(directory_name)
         run_dir = PROJECT_ROOT / 'projects' / safe_project / safe_directory
         if run_dir.exists():
@@ -144,7 +163,7 @@ def _create_run_dir_locked(wf_id: str, project: str = None, asset_name: str = No
     elif project and asset_name:
         dt = datetime.datetime.fromtimestamp(submitted_at) if submitted_at else datetime.datetime.now()
         date_str = dt.strftime('%Y%m%d_%H%M%S')
-        safe_project = _safe_segment(project, 'default')
+        safe_project = validate_namespace(project or 'default')
         safe_asset = _safe_segment(asset_name, 'untitled')
         base = PROJECT_ROOT / 'projects' / safe_project / f'{date_str}_{safe_asset}'
         run_dir = base
@@ -168,28 +187,25 @@ def _create_run_dir_locked(wf_id: str, project: str = None, asset_name: str = No
 
     # 保存回 Redis 供后续节点获取
     try:
-        import redis
-        if is_redis_alive():
-            r = redis.Redis(host='127.0.0.1', port=6379, db=0, decode_responses=True)
-            r.hset(f'wf:{wf_id}:state', 'sandbox_dir', str(run_dir))
+        broker_client().hset(f'wf:{wf_id}:state', 'sandbox_dir', str(run_dir))
     except Exception:
         pass
 
     return run_dir
 
+
+def _cached_run_dir(wf_id: str) -> str | None:
+    try:
+        return broker_client().hget(f'wf:{wf_id}:state', 'sandbox_dir')
+    except Exception:
+        return None
+
+
 def get_run_dir(wf_id: str) -> Path:
     """获取沙盒目录。优先从 Redis 读取。"""
     from cgi_pipeline.core.workspace import _validate_id, _validate_run_identity
     _validate_id(wf_id)
-    cached_dir = None
-    try:
-        from cgi_pipeline.core.service_manager import is_redis_alive
-        import redis
-        if is_redis_alive():
-            r = redis.Redis(host='127.0.0.1', port=6379, db=0, decode_responses=True)
-            cached_dir = r.hget(f'wf:{wf_id}:state', 'sandbox_dir')
-    except Exception:
-        pass
+    cached_dir = _cached_run_dir(wf_id)
     if cached_dir:
         from cgi_pipeline.core.workspace_relocation import relocation_for_root
         relocation = relocation_for_root(cached_dir)

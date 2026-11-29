@@ -50,8 +50,10 @@ def execute(payload: dict) -> dict:
     params = payload.get("parameters") or {}
     file_path = str(params.get("file_path") or payload.get("source_path") or "").strip()
     new_scene = bool(params.get("new_scene", False))
-    force = bool(params.get("force", True))
+    force = bool(params.get("force", False))
     cmds = _maya_cmds()
+    if not force and cmds.file(query=True, modified=True):
+        return _error(started_at, "Current scene has unsaved changes; save it or explicitly set force=true.")
 
     if new_scene:
         action = "已创建空 Maya 场景"

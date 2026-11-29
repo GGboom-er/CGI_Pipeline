@@ -5,9 +5,12 @@ import datetime
 import json
 import os
 
-from cgi_pipeline.core.asset_info_schema import validate
+from cgi_pipeline.core.asset_info_schema import (
+    GEOMETRY_DIFFERENCE_ACTIONS,
+    GEOMETRY_MATCH_ACTIONS,
+    validate,
+)
 from cgi_pipeline.core.path_guard import is_protected_path
-from cgi_pipeline.core.run_archive import create_run_dir
 
 
 def auto_label(path):
@@ -70,11 +73,11 @@ def summarize_compare_outcomes(report: dict) -> dict:
     only_target = report.get("only_b", []) or []
     identical = [
         p for p in paired
-        if p.get("actionability") in ("IDENTICAL", "ORIG_INJECT")
+        if p.get("actionability") in GEOMETRY_MATCH_ACTIONS
     ]
     matched_different = [
         p for p in paired
-        if p.get("actionability") in ("MODIFIED", "MERGE", "SPLIT")
+        if p.get("actionability") in GEOMETRY_DIFFERENCE_ACTIONS
     ]
     counts = {
         "paired": len(paired),
@@ -114,12 +117,12 @@ def build_compare_output_details(report, info_source_path, info_target_path,
     identical_items = [
         _pair_section_item(p)
         for p in paired
-        if p.get("actionability") in ("IDENTICAL", "ORIG_INJECT")
+        if p.get("actionability") in GEOMETRY_MATCH_ACTIONS
     ]
     matched_different_items = [
         _pair_section_item(p)
         for p in paired
-        if p.get("actionability") in ("MODIFIED", "MERGE", "SPLIT")
+        if p.get("actionability") in GEOMETRY_DIFFERENCE_ACTIONS
     ]
     only_source_items = [_single_section_item(x) for x in only_source]
     only_target_items = [_single_section_item(x) for x in only_target]
@@ -173,47 +176,8 @@ def build_compare_output_details(report, info_source_path, info_target_path,
     return details
 
 
-def resolve_compare_result_path(payload, params, input_source, input_target):
-    """推导 compare_result 输出路径，优先使用沙盒 `.info`。"""
-    output_path = (params.get('output_path') or '').strip()
-    if output_path:
-        return output_path
-
-    info_dir = (
-        params.get('info_dir')
-        or payload.get('info_dir')
-        or (payload.get('extra_params') or {}).get('info_dir')
-    )
-    if not info_dir:
-        run_dir = payload.get('run_dir') or (payload.get('extra_params') or {}).get('run_dir')
-        if not run_dir and payload.get('task_id'):
-            run_dir = create_run_dir(
-                payload.get('task_id'),
-                payload.get('project', 'default'),
-                payload.get('asset_name', 'untitled'),
-                payload.get('submitted_at'),
-            )
-        if run_dir:
-            info_dir = os.path.join(str(run_dir), '.info')
-
-    if not info_dir:
-        return ''
-
-    stem_a = os.path.splitext(os.path.basename(input_source))[0]
-    stem_b = os.path.splitext(os.path.basename(input_target))[0]
-    return os.path.join(str(info_dir), f"{stem_a}_vs_{stem_b}_compare_result.json")
-
-
-def write_compare_result(path, report, input_source, input_target, label_source, label_target):
-    """写出标准 compare_result.v1。"""
-    if is_protected_path(path):
-        raise PermissionError(f'输出路径 "{path}" 位于只读/受保护区域，禁止写入。')
-
-    out_dir = os.path.dirname(path)
-    if out_dir and not os.path.exists(out_dir):
-        os.makedirs(out_dir, exist_ok=True)
-
-    payload = {
+def compare_document(report, input_source, input_target, label_source, label_target):
+    return {
         "schema_version": "compare_result.v1",
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "inputs": {
@@ -224,9 +188,27 @@ def write_compare_result(path, report, input_source, input_target, label_source,
         },
         "compare": report,
     }
-    with open(path, "w", encoding="utf-8") as fp:
-        json.dump(payload, fp, ensure_ascii=False, indent=2)
-    return path
+
+
+def save_compare_document(path, document):
+    """Publish a complete compare_result.v1 without leaving partial files on failure."""
+    from pathlib import Path
+    from tempfile import NamedTemporaryFile
+    if document.get('schema_version') != 'compare_result.v1' or not isinstance(document.get('compare'), dict):
+        raise ValueError('Expected a compare_result.v1 document')
+    target = Path(path).resolve()
+    if is_protected_path(str(path)) or is_protected_path(str(target)):
+        raise PermissionError(f'Protected output path: {target}')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=target.parent, delete=False, mode='w', encoding='utf-8') as stream:
+        temporary = Path(stream.name)
+    try:
+        with temporary.open('w', encoding='utf-8') as stream:
+            json.dump(document, stream, ensure_ascii=False, indent=2, allow_nan=False)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return str(target)
 
 
 def load_info_from_path(path, lightweight_abc=True):

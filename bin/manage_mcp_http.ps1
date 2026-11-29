@@ -18,10 +18,29 @@ param(
 $ErrorActionPreference = "Stop"
 $ListenAddress = "127.0.0.1"
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$DataRoot = $ProjectRoot
+$ReleaseManifest = Join-Path $ProjectRoot 'release_manifest.json'
+if (Test-Path -LiteralPath $ReleaseManifest -PathType Leaf) {
+    $release = Get-Content -Raw -LiteralPath $ReleaseManifest | ConvertFrom-Json
+    if (-not [IO.Path]::IsPathFullyQualified([string]$release.data_root)) {throw 'Invalid release data root'}
+    $DataRoot = (Resolve-Path -LiteralPath ([string]$release.data_root)).Path
+}
+$env:CGI_DATA_ROOT = $DataRoot
 $SourceRoot = (Resolve-Path (Join-Path $ProjectRoot "src")).Path
 $env:PYTHONPATH = ((@($SourceRoot) + @($env:PYTHONPATH -split [IO.Path]::PathSeparator)) |
     Where-Object { $_ } | Select-Object -Unique) -join [IO.Path]::PathSeparator
-$NotesPythonPrefix = (Resolve-Path (Join-Path (Split-Path $ProjectRoot -Parent) "..\..\..\.conda_envs\brain") -ErrorAction SilentlyContinue).Path
+$McpRegistration = Get-Content -Raw -LiteralPath (Join-Path $ProjectRoot ".mcp.json") | ConvertFrom-Json
+$RegisteredPython = [string]$McpRegistration.mcpServers.cgi_pipeline.command
+if (-not $RegisteredPython) {
+    # Source checkouts use the portable HTTP declaration. Frozen deployments may pin Python.
+    $RegisteredPython = $PythonPath
+}
+if (-not [IO.Path]::IsPathFullyQualified($RegisteredPython) -or
+    -not (Test-Path -LiteralPath $RegisteredPython -PathType Leaf)) {
+    throw "Pass an absolute -PythonPath for a source checkout, or use a release with Python pinned in .mcp.json."
+}
+$RegisteredPython = (Resolve-Path -LiteralPath $RegisteredPython).Path
+$NotesPythonPrefix = Split-Path $RegisteredPython -Parent
 if ($NotesPythonPrefix) {
     $env:PYTHONNOUSERSITE = "1"
     $managedPath = @(
@@ -35,8 +54,8 @@ if ($NotesPythonPrefix) {
         Where-Object { $_ } | Select-Object -Unique) -join [IO.Path]::PathSeparator
 }
 $ServerPath = (Resolve-Path (Join-Path $SourceRoot "cgi_pipeline\server\server.py")).Path
-$RuntimeDir = Join-Path $ProjectRoot "runtime"
-$LogDir = Join-Path $ProjectRoot "logs"
+$RuntimeDir = Join-Path $DataRoot "runtime"
+$LogDir = Join-Path $DataRoot "logs"
 $PidFile = Join-Path $RuntimeDir "mcp_http_$Port.pid"
 $ControlFile = Join-Path $RuntimeDir "mcp_http_$Port.control.json"
 $StdoutLog = Join-Path $LogDir "mcp_http_$Port.stdout.log"
@@ -345,6 +364,29 @@ function Remove-PidMetadata {
     Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
 }
 
+function Test-PidMetadataOwnerAbsent {
+    # A failed identity check is not evidence of process death: it can mean a
+    # different release, a reused PID, or an inaccessible process. Only an
+    # explicit process-not-found result permits stale metadata cleanup.
+    $record = Read-PidMetadata
+    if (-not $record.valid_json) { return $false }
+    $recordedPid = 0
+    $recordedPort = 0
+    if (-not [int]::TryParse([string]$record.metadata.pid, [ref]$recordedPid) -or
+        $recordedPid -le 0 -or
+        -not [int]::TryParse([string]$record.metadata.port, [ref]$recordedPort) -or
+        $recordedPort -ne $Port) {
+        return $false
+    }
+    try {
+        $null = Get-Process -Id $recordedPid -ErrorAction Stop
+        return $false
+    }
+    catch {
+        return $_.CategoryInfo.Category -eq [Management.Automation.ErrorCategory]::ObjectNotFound
+    }
+}
+
 function Invoke-WithPortLock {
     param([scriptblock]$ScriptBlock)
     $mutex = [Threading.Mutex]::new($false, $MutexName)
@@ -401,7 +443,7 @@ function Resolve-PythonPath {
         }
     }
 
-    $canonical = Join-Path (Split-Path $ProjectRoot -Parent) "..\..\..\.conda_envs\brain\python.exe"
+    $canonical = $RegisteredPython
     if (-not (Test-Path -LiteralPath $canonical -PathType Leaf)) {
         throw "Canonical CGI Python not found: $canonical. Run bin\setup.bat first."
     }
@@ -487,12 +529,15 @@ function Stop-ManagedService {
         }
     }
     if (-not $identity.valid) {
-        if ($identity.exists) {
-            Remove-PidMetadata
-        }
         $listenerPid = Get-ListenerPid
         if ($null -ne $listenerPid) {
             throw "Refusing to stop unmanaged listener PID $listenerPid on $Endpoint ($($identity.reason))"
+        }
+        if ($identity.exists) {
+            if (-not (Test-PidMetadataOwnerAbsent)) {
+                throw "Refusing to clear CGI Pipeline HTTP metadata on $Endpoint ($($identity.reason)); owner is alive or cannot be confirmed absent. No process was stopped."
+            }
+            Remove-PidMetadata
         }
         return [pscustomobject]@{
             status = "STOPPED"
@@ -555,6 +600,9 @@ function Start-ManagedService {
         if ($oldIdentity.valid) {
             throw "Managed CGI Pipeline HTTP PID $($oldIdentity.metadata.pid) exists but is not listening on $Endpoint; refusing a duplicate start."
         }
+        if (-not (Test-PidMetadataOwnerAbsent)) {
+            throw "Refusing to clear CGI Pipeline HTTP metadata on $Endpoint ($($oldIdentity.reason)); owner is alive or cannot be confirmed absent. No duplicate service was started."
+        }
         Remove-PidMetadata
     }
 
@@ -565,14 +613,13 @@ function Start-ManagedService {
     try {
         $env:MCP_HOST = $ListenAddress
         $env:MCP_PORT = [string]$Port
-        $quotedServerPath = '"' + $ServerPath + '"'
-        $process = Start-Process -FilePath $python `
-            -ArgumentList @("-s", $quotedServerPath, "--http") `
-            -WorkingDirectory $ProjectRoot `
-            -WindowStyle Hidden `
-            -RedirectStandardOutput $StdoutLog `
-            -RedirectStandardError $StderrLog `
-            -PassThru
+        # Start-Process inherits a kill-on-close client Job. Reuse the runtime's
+        # detached/WMI boundary so closing/restarting Codex cannot kill HTTP.
+        $launchJson = & $python -B -s (Join-Path $PSScriptRoot "launch_detached_http.py") `
+            --server $ServerPath --stdout $StdoutLog --stderr $StderrLog
+        if ($LASTEXITCODE -ne 0) { throw "Detached HTTP launch failed; no fallback process was started." }
+        $launched = $launchJson | ConvertFrom-Json
+        $process = Get-Process -Id ([int]$launched.pid) -ErrorAction Stop
     }
     finally {
         [Environment]::SetEnvironmentVariable("MCP_HOST", $oldHost, "Process")

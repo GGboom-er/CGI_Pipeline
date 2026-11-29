@@ -14,7 +14,7 @@ from test_workspace import root, begin
 
 
 def make_pool(path, memory=128):
-    return RuntimePool(path, min_free_gb=8, memory_probe=lambda: memory * 1024**3,
+    return RuntimePool(path, max_slots=3, min_free_gb=8, memory_probe=lambda: memory * 1024**3,
                        allow_external_root=True)
 
 
@@ -59,6 +59,8 @@ def controller(root, monkeypatch):
     payload = begin('wf-temporary', scene_action='open')
     pool = make_pool(root / 'pool')
     sent = []
+    from cgi_pipeline.core import runtime_version
+    monkeypatch.setattr(runtime_version, 'worker_version', lambda _: {'version': runtime_version.LOADED_VERSION})
     def ensure(lease):
         pool.set_worker_info(lease, {'pid': 123, 'runtime_id': lease['runtime_id'],
                                    'generation': lease['generation'], 'root': lease['root']})
@@ -95,13 +97,25 @@ def test_unknown_broker_acceptance_is_never_resent(controller):
     assert payload['task_id'] in pool.validate(record['lease'])['pending']
 
 
-def test_failed_receipt_retains_scene_and_never_replays(controller):
+@pytest.mark.parametrize('dirty', [False, True])
+def test_failed_receipt_attempts_clean_release_without_replaying(controller, monkeypatch, dirty):
     payload, pool, service, app, sent = controller
     assert not workflow_runtime.advance(payload, pool=pool, service=service, app=app)
+    record = workflow_runtime._record(payload)
+    pool.unreserve(record['lease'], payload['task_id'])
     workflow_runtime._terminal(payload, 'ERROR', 'FIXTURE', 'source failed')
+
+    def release(controller, params):
+        assert params['discard'] is False
+        assert params['generation'] == record['lease']['generation']
+        if dirty:
+            return {'status': 'BLOCKED', 'released': False, 'error_code': 'RUNTIME_HOST_DIRTY'}
+        return {'status': 'SUCCESS', 'released': True}
+
+    monkeypatch.setattr(workflow_runtime.RuntimeControl, 'release', release)
     assert workflow_runtime.advance(payload, pool=pool, service=service, app=app)
-    assert workflow_runtime._record(payload)['phase'] == 'RETAINED'
-    assert len(sent) == 1 and len(pool.status()) == 1
+    assert workflow_runtime._record(payload)['phase'] == ('RETAINED' if dirty else 'RELEASED')
+    assert len(sent) == 1
 
 
 def test_success_cleanup_requires_saved_file_and_own_operation(controller, monkeypatch):
@@ -134,13 +148,14 @@ def test_temporary_scene_binding_preserves_resident_binding(controller):
 
 def test_saved_success_releases_only_own_runtime_and_is_idempotent(controller, monkeypatch):
     from cgi_pipeline.core import runtime_control
-    from test_runtime_control import FakeService
+    from test_runtime_control import FakeService, reply
     payload, pool, service, app, sent = controller
     residents = [pool.acquire('default', key) for key in ('artist1', 'artist2', 'artist3')]
     workflow_runtime.advance(payload, pool=pool, service=service, app=app)
     lease = workflow_runtime._record(payload)['lease']
     pool.unreserve(lease, payload['task_id'])
     service = FakeService()
+    monkeypatch.setattr(runtime_control.RuntimeControl, '_rpc', staticmethod(lambda row, discard: reply(row)))
     monkeypatch.setattr(runtime_control, 'process_state', lambda *args: 'LIVE')
     monkeypatch.setattr(runtime_control, '_publication_complete', lambda _: (True, 'complete'))
     run, state, result, _ = runtime_operation._paths(payload)
@@ -176,8 +191,13 @@ def test_workflow_rejects_runtime_name_override_and_unknown_lifecycle():
         compile_workflow(dict(raw, runtime_lifecycle='typo'))
     editing = load_workflow('tex_to_rig_verify_and_sync')
     assert compile_workflow(editing)['runtime_lifecycle'] == 'temporary'
-    assert compile_workflow(editing, {'mode': 'geometry'})['runtime_lifecycle'] == 'resident'
-    assert compile_workflow(editing, {'mode': 'geometry', 'save_result': True})['runtime_lifecycle'] == 'temporary'
+    for mode in ('check', 'geometry', 'geometry_materials'):
+        plan = compile_workflow(editing, {'mode': mode})
+        assert plan['runtime_lifecycle'] == ('temporary' if mode == 'check' else 'resident')
+        assert plan['save_requested'] is False
+    saved = compile_workflow(editing, {'mode': 'geometry', 'save_result': True})
+    assert saved['runtime_lifecycle'] == 'temporary'
+    assert saved['save_requested'] is True
 
 
 def test_business_project_and_storage_remain_independent(root):

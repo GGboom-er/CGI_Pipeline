@@ -232,7 +232,7 @@ def _mesh_points_flat(mesh_shape, precision):
     return fn_mesh, pts, vert_positions
 
 
-def collect_scene_info(cache_group, include_topology=False, precision=4):
+def collect_scene_info(cache_group, include_topology=False, precision=4, *, require_orig=None):
     """
     从当前 Maya 活场景采集 cache 组下的 asset_info。
 
@@ -246,7 +246,7 @@ def collect_scene_info(cache_group, include_topology=False, precision=4):
 
     # RIG 来源组(RIG_geo/RIG_ 前缀)理论上每个 mesh 都必须有 orig；无 orig=未绑定，
     # 摘出进 nonrig_meshes、不进对比。cache(拼装结果)组允许无 orig(新建件)，回退用 shape。
-    is_rig_group = "RIG_" in str(actual_cache or "")
+    is_rig_group = ("RIG_" in actual_cache) if require_orig is None else require_orig
 
     asset_info = make_empty_info()
     nonrig_meshes = []

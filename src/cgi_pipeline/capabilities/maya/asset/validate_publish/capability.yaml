@@ -70,7 +70,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 发布前自动化 QC 检查：验证场景完整性、cache 组存在性、mesh 数量、未知节点、空组、命名规范。只读操作，输出 PASS/FAIL 报告。
-  usage: execute_api(maya.asset.validate_publish, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 发布前自动化 QC 检查：验证场景完整性、cache 组存在性、mesh 数量、未知节点、空组、命名规范。只读操作，输出 PASS/FAIL 报告。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

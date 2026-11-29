@@ -26,7 +26,7 @@ errors:
 recovery: [Inspect node types and locked channels, then retry the complete transaction.]
 help:
   summary: Set bounded Maya node visibility and TRS lock state.
-  usage: execute_api(maya.scene.nodes.state, params={items, max_items})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Prepare controller or geometry editability without selection-dependent commands.
   safety: One undo transaction with readback verification.
 tests:

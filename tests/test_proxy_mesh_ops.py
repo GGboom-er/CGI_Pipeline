@@ -23,6 +23,16 @@ def mesh_item(name="|source", offset=0):
             "materials": ["shader-id"], "skin_cluster": "", "history": [], "visibility": {}}
 
 
+def test_native_large_asset_roundoff_is_allowed_but_source_map_changes_are_not():
+    assert geo.points_near([[0., 1200., 2100.]], [[0., 1200.0001220703125, 2100.]])
+    assert geo.points_near([[2.756446361541748, 149.98898315429688, 6.010417938232422]],
+                           [[2.756446361541748, 149.989013671875, 6.010417938232422]], float32_steps=4)
+    assert not geo.points_near([[2.75, 149.98898315429688, 6.01]], [[2.75, 149.99, 6.01]], float32_steps=4)
+    assert not geo.points_near([[0., 1200., 2100.]], [[0., 1200.01, 2100.]])
+    assert not geo.points_near([[0., 0., 0.]], [[0., .0001220703125, 0.]])
+    assert not geo.points_near([[0., float('nan'), 0.]], [[0., float('nan'), 0.]])
+
+
 @pytest.mark.parametrize("ratio", [0, -0.1, 1.1, float("nan"), float("inf"), True, "0.5"])
 def test_reduction_ratio_rejects_invalid_inputs(ratio):
     with pytest.raises(ValueError, match="keep_face_ratio"):
@@ -68,9 +78,12 @@ def test_concatenate_tracks_order_topology_and_distinct_uv_seams():
     assert expected["uv_partition"] == {"map1": [0, 1, 2, 3, 4, 5]}
     assert expected["materials"] == ["shader-id", "shader-id"]
     assert expected["points"][3] == (2, 0, 0)
-    second["uvs"] = {"extra": second["uvs"]["map1"]}
-    with pytest.raises(ValueError, match="UV set names"):
-        geo.concatenate([first, second])
+    second["uvs"]["extra"] = list(second["uvs"]["map1"])
+    second["uv_partition"]["extra"] = list(second["uv_partition"]["map1"])
+    combined = geo.concatenate([first, second])
+    assert combined["uvs"]["map1"] == first["uvs"]["map1"] + second["uvs"]["map1"]
+    assert combined["uvs"]["extra"] == [None] * 3 + second["uvs"]["extra"]
+    assert combined["uv_partition"]["extra"] == [None] * 3 + [0, 1, 2]
 
 
 def test_concatenate_offsets_sparse_and_unassigned_uv_labels_in_one_input_pass():
@@ -128,6 +141,24 @@ def test_exact_skin_comparison_uses_uuid_keys_instead_of_physical_columns():
     assert all(skin.verify_weights(left, right).values())
     right["weights"][0]["a"] = 0.31
     assert not skin.verify_weights(left, right)["weights"]
+
+
+def test_skin_snapshot_uses_existing_per_vertex_roundoff_policy():
+    source = {"major": 1.00000000014, "residue": -1.448205e-10}
+    assert skin._capture_row(source, "skin") == {"major": 1.00000000014}
+    assert source["residue"] == -1.448205e-10
+    for bad in ({"major": 1.0, "a": -6e-8, "b": -6e-8},
+                {"major": 1.0, "a": float("nan")}):
+        with pytest.raises(ValueError, match="finite and nonnegative"):
+            skin._capture_row(bad, "skin")
+
+
+def test_skin_output_shape_aliases_do_not_masquerade_as_extra_slots():
+    assert skin._single_output_index([0, 0], 1, 'skin') == 0
+    with pytest.raises(ValueError, match='multiple outputs'):
+        skin._single_output_index([0, 1], 2, 'skin')
+    with pytest.raises(ValueError, match='multiple outputs'):
+        skin._single_output_index([0, 0], 2, 'skin')
 
 
 class NativeUndo:

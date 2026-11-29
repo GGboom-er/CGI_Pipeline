@@ -14,14 +14,20 @@ import re
 import stat
 import time
 
+from cgi_pipeline.core.workspace_storage import has_rig_update_identity, rig_update_workspace_at
+
 
 def is_managed_path(filepath: str | Path, repository_root: str | Path) -> bool:
     """Resolve links and traversal before checking the existing managed roots."""
     if not filepath:
         return False
     try:
-        path, root = Path(filepath).resolve(), Path(repository_root).resolve()
-        return path.is_relative_to(root / 'projects') or path.is_relative_to(root / 'runs')
+        supplied = Path(filepath)
+        path, root = supplied.resolve(), Path(repository_root).resolve()
+        if path.is_relative_to(root / 'projects') or path.is_relative_to(root / 'runs'):
+            return True
+        workspace = rig_update_workspace_at(supplied)
+        return workspace is not None and has_rig_update_identity(workspace)
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -41,6 +47,23 @@ def next_version_path(filepath: str) -> str:
         version += 1
         candidate = path.with_name(f'{base}{marker}{version:0{padding}d}{path.suffix}')
     return str(candidate.resolve())
+
+
+def restore_scene_identity(cmds, scene: str, modified: bool) -> None:
+    """Restore only filename/dirty state after a failed rename-and-save attempt."""
+    errors = []
+    try:
+        if (cmds.file(query=True, sceneName=True) or '') != scene:
+            cmds.file(rename=scene)
+    except Exception as exc:
+        errors.append(f'filename: {exc}')
+    try:
+        if bool(cmds.file(query=True, modified=True)) != modified:
+            cmds.file(modified=modified)
+    except Exception as exc:
+        errors.append(f'modified: {exc}')
+    if errors:
+        raise RuntimeError('; '.join(errors))
 
 
 def _set_lock(descriptor: int, *, release: bool = False) -> None:

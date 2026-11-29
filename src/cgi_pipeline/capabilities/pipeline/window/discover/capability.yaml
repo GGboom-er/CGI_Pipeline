@@ -32,7 +32,7 @@ errors: {WINDOW_DISCOVERY_FAILED: Invalid parameters or unavailable native windo
 recovery: [Inspect the error and select one returned explicit identity for capture.]
 help:
   summary: Discover Windows windows and optional physical monitors for background observation.
-  usage: 'execute_api(pipeline.window.discover, params={process_names: [chrome.exe], include_monitors: true, max_windows: 50})'
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Find a Maya, Blender, Houdini or Unreal window without activating it.
   safety: No scene operations, focus changes, window restore, capture or file writes.
 tests: {contract: tests/test_pipeline_window_capture.py}

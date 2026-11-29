@@ -49,11 +49,8 @@ runpy.run_module('cgi_pipeline.server.server', run_name='__main__')
                 'REDIS_RESULT_URL': f'redis://127.0.0.1:{port}/1',
             }), timeout=90)
     async def discover(client):
-        help_data = (await client.call_tool('api_help', {'api_id': 'pipeline.session.discover'})).data
-        return (await client.call_tool('execute_api', {'params': {
-            'api_id': 'pipeline.session.discover', 'params': {'dcc': 'ue'},
-            'expected_catalog_version': help_data['catalog_version'],
-        }})).data
+        help_data = (await client.call_tool('api_help', {'api_id': 'pipeline.window.discover'})).data
+        return (await client.call_tool('list_windows', {'params': {'max_windows': 1}, 'expected_catalog_version': help_data['catalog_version'],})).data
     def executed(result):
         return result['status'] == 'SUCCESS' or (
             result['status'] == 'NEEDS_ATTENTION'

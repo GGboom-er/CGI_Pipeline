@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: Invalid actor or duplicate failure.}
 recovery: [Use object paths and undo the transaction if needed.]
-help: {summary: Duplicate UE actors in one batch., usage: "execute_api(ue.scene.actors.duplicate_many, params={items})", scenario: Create actor copies economically., safety: Undoable editor write.}
+help: {summary: Duplicate UE actors in one batch., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Create actor copies economically., safety: Undoable editor write.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor duplicate and undo.}
 handler: cgi_pipeline.capabilities.ue.scene_core:duplicate_actors_many
 implementation: {status: implemented}

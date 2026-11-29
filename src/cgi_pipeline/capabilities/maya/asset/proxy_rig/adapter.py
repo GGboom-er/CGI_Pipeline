@@ -1,4 +1,4 @@
-"""Canonical CGI adapter; foreground transport remains the existing execute_api owner."""
+"""Canonical receipt adapter for registered Proxy Rig modes."""
 from cgi_pipeline.capabilities.runtime import execute_operation
 from .proxy_rig import execute as implementation
 

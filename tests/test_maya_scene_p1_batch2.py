@@ -79,7 +79,7 @@ def _context(cmds, api_id):
     )
 
 
-def test_component_conversion_is_bounded_and_recoverable():
+def test_component_conversion_rejects_oversize_without_changing_selection():
     cmds = FakeCmds()
     result = operations.select_components(
         {
@@ -90,13 +90,21 @@ def test_component_conversion_is_bounded_and_recoverable():
         _context(cmds, "maya.scene.components.select"),
     )
 
+    assert result["status"] == "ERROR"
+    assert "selection was not changed" in result["error"]
+    assert cmds.selection == ["|geo|body.f[0]"]
+
+
+def test_component_conversion_executes_full_request_above_old_hard_limit():
+    cmds = FakeCmds()
+    cmds.components["|geo|body"] = [f"|geo|body.vtx[{index}]" for index in range(2501)]
+    result = operations.select_components(
+        {"source": ["|geo|body"], "max_items": 2501},
+        _context(cmds, "maya.scene.components.select"))
     assert result["status"] == "SUCCESS"
-    assert result["output"]["items"] == [
-        "|geo|body.vtx[0]", "|geo|body.vtx[1]", "|geo|body.vtx[2]",
-    ]
-    assert result["output"]["truncated"] is True
-    assert result["output"]["recovery"]["selection"] == ["|geo|body.f[0]"]
-    assert cmds.selection == result["output"]["after"]
+    assert result["output"]["count"] == 2501
+    assert result["output"]["truncated"] is False
+    assert cmds.selection == cmds.components["|geo|body"]
 
 
 def test_component_clear_and_invalid_requests():
@@ -112,9 +120,9 @@ def test_component_clear_and_invalid_requests():
         {"action": "convert_select", "source": ["|geo|body"],
          "component_type": "shell", "max_items": 10}, context)
     assert unsupported["status"] == "ERROR" and "component_type" in unsupported["error"]
-    over_limit = operations.select_components(
+    larger_budget = operations.select_components(
         {"action": "clear", "max_items": 2001}, context)
-    assert over_limit["status"] == "ERROR" and "between 1 and 2000" in over_limit["error"]
+    assert larger_budget["status"] == "SUCCESS"
     for invalid_limit in (True, "10", 1.5):
         invalid = operations.select_components(
             {"action": "clear", "max_items": invalid_limit}, context)
@@ -143,7 +151,7 @@ def test_post_selection_failure_restores_previous_selection():
     before = list(cmds.selection)
     result = operations.select_components(
         {"action": "convert_select", "source": ["|geo|body"],
-         "component_type": "vertex", "max_items": 3},
+         "component_type": "vertex", "max_items": 5},
         _context(cmds, "maya.scene.components.select"),
     )
     assert result["status"] == "ERROR"
@@ -175,7 +183,7 @@ def test_selection_restore_failure_preserves_both_errors():
     cmds = RestoreFailureCmds()
     result = operations.select_components(
         {"action": "convert_select", "source": ["|geo|body"],
-         "component_type": "vertex", "max_items": 3},
+         "component_type": "vertex", "max_items": 5},
         _context(cmds, "maya.scene.components.select"),
     )
     assert result["status"] == "ERROR"

@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from cgi_pipeline.contracts import ApiContractError, validate_receipt
+from cgi_pipeline.core.foreground_result import SAVE_APIS, interrupted
 from cgi_pipeline.hosts.blender import native_bridge
 from cgi_pipeline.paths import REPOSITORY_ROOT, SOURCE_ROOT
 
@@ -21,10 +22,12 @@ DEFAULT_DISCOVERY_TIMEOUT = 0.5
 
 
 class BlenderBridgeError(RuntimeError):
-    def __init__(self, message: str, error_type: str = "BlenderBridgeError", response: dict[str, Any] | None = None):
+    def __init__(self, message: str, error_type: str = "BlenderBridgeError", response: dict[str, Any] | None = None,
+                 *, may_have_sent: bool = False):
         super().__init__(message)
         self.error_type = error_type
         self.response = response or {}
+        self.may_have_sent = may_have_sent
 
 
 def _port(value: Any) -> int:
@@ -59,9 +62,9 @@ def _send_message(port: int, message: dict[str, Any], timeout: float) -> dict[st
     try:
         response = native_bridge.send_request(port, message, timeout=timeout)
     except (native_bridge.NativeBridgeError, OSError, ValueError) as exc:
-        raise BlenderBridgeError(str(exc), "ConnectionError") from exc
+        raise BlenderBridgeError(str(exc), "ConnectionError", may_have_sent=getattr(exc, 'may_have_sent', False)) from exc
     if not isinstance(response, dict):
-        raise BlenderBridgeError("CGI Blender bridge returned a non-object response", "InvalidResponse")
+        raise BlenderBridgeError("CGI Blender bridge returned a non-object response", "InvalidResponse", may_have_sent=True)
     return response
 
 
@@ -78,7 +81,10 @@ def _health(port: int, timeout: float) -> dict[str, Any]:
 def request(port: int, code: str, timeout: float = 30.0) -> dict[str, Any]:
     """Confirm CGI identity without executing code before submitting Python."""
     port = _port(port)
-    _health(port, min(float(timeout), DEFAULT_DISCOVERY_TIMEOUT))
+    try:
+        _health(port, min(float(timeout), DEFAULT_DISCOVERY_TIMEOUT))
+    except BlenderBridgeError as exc:
+        raise BlenderBridgeError(str(exc), exc.error_type, exc.response) from exc
     return _send_message(port, {"type": "execute", "code": code}, timeout)
 
 
@@ -95,10 +101,11 @@ def discover_blender_sessions(timeout: float = DEFAULT_DISCOVERY_TIMEOUT) -> lis
     return sorted(sessions, key=lambda item: item["port"])
 
 
-def _write_audit(task_id: str, status: str, api_id: str, detail: str) -> None:
+def _write_audit(task_id: str, status: str, api_id: str, detail: str, *, metadata=None) -> None:
     entry = {
         "task_id": task_id,
         "api_id": api_id,
+        **(metadata or {}),
         "status": status,
         "ts": time.time(),
         "detail": detail,
@@ -148,6 +155,8 @@ def _api_code(payload: dict[str, Any], port: int) -> str:
         f"    params={payload.get('api_params') or {}!r},",
         "    context=api_context,",
         ")",
+        "from cgi_pipeline.core.foreground_result import record_save_receipt",
+        f"record_save_receipt({str(AUDIT_DIR)!r}, {payload.get('task_id')!r}, {payload.get('api_id')!r}, result)",
     ))
 
 
@@ -252,19 +261,20 @@ def submit_foreground_task(payload: dict[str, Any], sync: bool = False) -> dict[
             _api_code(payload, port),
             float(context.get("timeout_seconds", 300.0)),
         )
+        if api_id in SAVE_APIS and response.get('status') != 'ok':
+            raise BlenderBridgeError(str(response.get('message') or 'Blender execution receipt unavailable.'),
+                                     'HostResponseError', may_have_sent=response.get('started') is not False)
         receipt = _receipt_from_response(payload, port, response, round(time.perf_counter() - started, 6))
+        if api_id in SAVE_APIS and receipt.get('error_code') == 'API_INVALID_RECEIPT':
+            raise BlenderBridgeError(receipt.get('error', 'Blender returned an invalid save receipt.'),
+                                     'InvalidResponse', may_have_sent=True)
         status = str(receipt["status"])
         _write_audit(task_id, status, api_id, json.dumps(receipt, ensure_ascii=False, default=repr))
     except BlenderBridgeError as exc:
-        status = "SUBMIT_FAILED"
-        receipt = {
-            "api_id": api_id,
-            "status": status,
-            "error_type": exc.error_type,
-            "error": str(exc),
-            "recovery_hint": "Start CGI's native_bridge in Blender and pass foreground_port.",
-        }
-        _write_audit(task_id, status, api_id, json.dumps(receipt, ensure_ascii=False, default=repr))
+        receipt = {"api_id": api_id, **interrupted(exc, exc.may_have_sent), "error_type": exc.error_type}
+        status = receipt['status']
+        diagnostics = {key: receipt[key] for key in ('dispatched', 'error_code', 'error')}
+        _write_audit(task_id, status, api_id, json.dumps(receipt, ensure_ascii=False, default=repr), metadata=diagnostics)
 
     if sync:
         return {
@@ -272,12 +282,14 @@ def submit_foreground_task(payload: dict[str, Any], sync: bool = False) -> dict[
             "status": status,
             "api_id": api_id,
             "detail": receipt,
+            **{key: receipt[key] for key in ('dispatched', 'error_code', 'error') if key in receipt},
             "execution_mode": "foreground",
             "sync": True,
         }
     return {
         "task_id": task_id,
-        "status": "SUBMITTED" if status != "SUBMIT_FAILED" else status,
+        "status": "SUBMITTED" if status not in {"SUBMIT_FAILED", "NEEDS_ATTENTION"} else status,
+        **{key: receipt[key] for key in ('dispatched', 'error_code', 'error') if key in receipt},
         "api_id": api_id,
         "message": f"Task executed in Blender foreground session on port {receipt.get('foreground_port', context.get('foreground_port'))}",
         "execution_mode": "foreground",

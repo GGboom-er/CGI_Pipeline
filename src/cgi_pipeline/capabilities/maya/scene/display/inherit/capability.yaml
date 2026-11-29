@@ -30,7 +30,7 @@ errors: {DISPLAY_INHERIT_FAILED: Invalid identity or incompatible display mechan
 recovery: [Inspect target drivers and parent groups before retrying.]
 help:
   summary: Inherit mesh transform and shape visibility, LOD and display overrides while preserving ancestor controls and layers.
-  usage: 'execute_api(maya.scene.display.inherit, params={mode: apply, groups: [...]})'
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Mesh replacement after modeling or skin processing.
   safety: Entire batch preflight and native undo; no scene open/save or ancestor deletion.
 implementation: {status: implemented}

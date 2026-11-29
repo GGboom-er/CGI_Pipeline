@@ -1,0 +1,106 @@
+version: 1.0.0
+executor: maya
+capability: rigging.skin
+stages:
+- rigging
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+statuses:
+- SUCCESS
+- ERROR
+errors:
+  MAYA_SKIN_OPERATION_FAILED: Invalid mesh, binding, influence or weight data; see
+    receipt error.
+recovery:
+- Inspect the exact binding and influences; correct the explicit request before retrying.
+tests:
+  contract: tests/test_skin_cluster_tools.py
+  smoke: Independent Maya disposable scene and native undo/redo.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_skin_cluster_tools.py
+api_id: maya.rig.skin.influences
+operation: influences
+targets:
+- skin_cluster
+- joint
+access: destructive
+effects:
+  scene_read: action=query reads the exact influence order, UUIDs and locks.
+  scene_write: add inserts zero-weight joints; remove requires an explicit destination
+    for nonzero weights; replace transfers all source weights to target. Skeleton
+    transforms and hierarchy are unchanged.
+modes:
+- inspect
+- apply
+mode_binding:
+  input: action
+  cases:
+  - value: query
+    mode: inspect
+  - value: add
+    mode: apply
+  - value: remove
+    mode: apply
+  - value: replace
+    mode: apply
+inputs:
+  mesh:
+    type: string
+    required: true
+    description: Exact output mesh transform or shape.
+  skin_cluster:
+    type: string
+    default: ''
+    description: Explicit skinCluster when the mesh has multiple bindings.
+  action:
+    type: string
+    required: true
+    choices:
+    - query
+    - add
+    - remove
+    - replace
+    description: Influence operation.
+  joints:
+    type: array
+    default: []
+    description: Unique exact joints for add/remove. Added influences have zero weights.
+  transfer_to:
+    type: string
+    default: ''
+    description: Retained destination for all weights of removed joints; required
+      when any removed weight is nonzero.
+  source:
+    type: string
+    default: ''
+    description: Existing influence to replace.
+  target:
+    type: string
+    default: ''
+    description: Replacement joint; added at zero if missing.
+preconditions:
+- Exact mesh binding and joint identities. Native undo enabled for edits. Changed
+  locked weights are rejected.
+idempotent: false
+outputs:
+  skin_cluster: Resolved binding.
+  shape: Exact output shape.
+  action: Executed action.
+  influences: Current physical-order names, UUIDs, indices and locks.
+  count: Current number of influences.
+help:
+  summary: Manage SkinClusterTools influences without changing skeleton transforms.
+  usage: Use api_help.scoped_calls and bind the exact session.
+  scenario: Query, zero-weight add, explicit transfer/remove, or replace skin influences.
+  safety: Edits share rollback-capable native transactions and read back all weight
+    columns.
+handler: cgi_pipeline.capabilities.maya.rig.skin.core:influences

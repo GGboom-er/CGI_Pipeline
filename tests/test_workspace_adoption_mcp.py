@@ -13,8 +13,7 @@ from test_workspace import root
 
 
 def arguments(case):
-    return {'params': dict(api_id=adopt.API_ID, project='default', workspace_id='MAINT',
-        business_task_id='MAINT', params=case.params, execution_mode='background', wait=True)}
+    return {'params': case.params, 'detail': True, 'workspace': dict(project='default', workspace_id='MAINT', business_task_id='MAINT')}
 
 
 @pytest.mark.parametrize('failure', ['none', 'outer_audit', 'postcommit_handler', 'response_lost'])
@@ -35,7 +34,7 @@ def test_registered_submission_then_new_session_original_id_recovery(case, monke
     monkeypatch.setattr(internals, '_ensure_worker', lambda *args: pytest.fail('control must not start a worker'))
     async def scenario():
         async with Client(make_server()) as client:
-            response = await client.call_tool('execute_api', arguments(case), raise_on_error=False)
+            response = await client.call_tool('adopt_workspace', arguments(case), raise_on_error=False)
             if failure == 'none':
                 assert response.data['status'] == 'SUCCESS'
                 assert response.data['output']['binding']['project'] == 'default'
@@ -50,7 +49,7 @@ def test_registered_submission_then_new_session_original_id_recovery(case, monke
             lambda *args: pytest.fail('persistent adoption recovery cannot depend on Redis'))
         async with Client(make_server()) as replacement:
             recovered = await replacement.call_tool('get_task_result', {'params': {'task_id': observed['task_id']}})
-            value = recovered.data
+            value = recovered.structured_content
             assert value['status'] == 'SUCCESS'
             assert value['receipt']['output']['task_id'] == observed['task_id']
             assert value['workspace_id'] == 'TARGET'
@@ -71,11 +70,9 @@ def test_registered_batch_and_workflow_reject_control_spec_before_binding(case, 
     monkeypatch.setattr(workflow_engine, 'compile_workflow', lambda *args: deepcopy(raw))
     async def scenario():
         async with Client(make_server()) as client:
-            batch = await client.call_tool('execute_batch', {'params': dict(project='default',
-                workspace_id='MAINT', business_task_id='MAINT',
-                calls=[dict(api_id=adopt.API_ID, params=case.params)])}, raise_on_error=False)
-            assert batch.structured_content['error_code'] == 'BATCH_CONTRACT_ERROR'
-            workflow = await client.call_tool('pipeline_execute_workflow', {'params': dict(
+            batch = await client.call_tool('edit_scene', {'session_id':'unused', 'calls':[dict(api_id=adopt.API_ID, params=case.params)]}, raise_on_error=False)
+            assert batch.structured_content['error_code'] == 'TOOL_SCOPE_MISMATCH'
+            workflow = await client.call_tool('run_workflow', {'params': dict(
                 workflow_id=raw['workflow_id'], project='default', workspace_id='MAINT',
                 business_task_id='MAINT')}, raise_on_error=False)
             assert workflow.structured_content['error_code'] == 'WORKFLOW_INPUT_INVALID'

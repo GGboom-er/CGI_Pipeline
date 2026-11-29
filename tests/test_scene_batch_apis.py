@@ -1,11 +1,21 @@
 from cgi_pipeline.capabilities.maya import scene_batch
 from cgi_pipeline.contracts import ApiContext
+from copy import deepcopy
 
 
 class FakeCmds:
     def __init__(self):
         self.values = {"|root.tx": 1.0, "|root.ty": 2.0}
         self.edges = ["|root.tx", "|child.ty"]
+    def undoInfo(self, **kwargs):
+        if kwargs.get("query"):
+            if kwargs.get("state"): return True
+            if kwargs.get("undoQueueEmpty"): return False
+            if kwargs.get("undoName"): return getattr(self, "chunk", "")
+        if kwargs.get("openChunk"):
+            self.chunk = kwargs["chunkName"]
+            self.saved = deepcopy((self.values, self.edges))
+    def undo(self): self.values, self.edges = deepcopy(self.saved)
     def ls(self, value=None, **kwargs):
         if kwargs.get("uuid"): return ["uuid-root"]
         if value in ("|root", "root"): return ["|root"]
@@ -57,7 +67,8 @@ def test_connections_and_graph_delta_contracts():
     edited = scene_batch.edit_connections_many(
         {"items": [{"action": "disconnect", "source": "|root.tx", "destination": "|child.ty"}], "max_items": 10}, context)
     assert edited["status"] == "SUCCESS" and cmds.edges == []
-    delta = scene_batch.validate_graph_delta({
+    from cgi_pipeline.capabilities.pipeline.graph.validate_delta.handler import execute
+    delta = execute({
         "before": {"nodes": [{"path": "a"}], "edges": []},
         "after": {"nodes": [{"path": "a"}, {"path": "b"}],
                   "edges": [{"source": "a.tx", "destination": "b.ty"}]},

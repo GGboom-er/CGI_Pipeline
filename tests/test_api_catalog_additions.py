@@ -5,6 +5,8 @@ import types
 
 from cgi_pipeline.contracts import ApiContext
 from cgi_pipeline.capabilities.maya.rig.skin.query_weights import handler as skin_handler
+from cgi_pipeline.capabilities.maya.rig.skin import weights as skin_arrays
+from skin_array_stub import ArraySkin
 from cgi_pipeline.capabilities.pipeline.session.discover import handler as session_handler
 from cgi_pipeline.catalog import capability_help, get_capability, list_capabilities, reload
 from cgi_pipeline.capabilities.maya.rig.maya_get_hierarchy import adapter as hierarchy_adapter
@@ -64,14 +66,29 @@ def test_session_discovery_returns_a_stable_selected_session():
 
 
 class _FakeCmds:
+    def getAttr(self, plug, **kwargs):
+        if plug.endswith(".intermediateObject"): return False
+        raise ValueError(plug)
     def ls(self, _value, **kwargs):
+        if _value == "bodyShape":
+            return ["|geo|bodyShape"]
+        if isinstance(_value, list):
+            return [v for v in _value if not kwargs.get("type") or self.nodeType(v) == kwargs["type"]]
         if kwargs.get("type") == "mesh":
             return ["|geo|bodyShape"]
         if kwargs.get("type") == "skinCluster":
             return ["body_skinCluster"]
         if _value in {"jointA", "jointB"}:
             return [f"|rig|{_value}"]
+        if _value in {"body_skinCluster", "|rig|jointA", "|rig|jointB", "|geo", "|geo|bodyShape"}:
+            return [_value]
         return []
+
+    def nodeType(self, node):
+        return "skinCluster" if node == "body_skinCluster" else "mesh" if node.endswith("bodyShape") else "transform"
+
+    def listRelatives(self, node, **kwargs):
+        return ["|geo"] if kwargs.get("parent") else ["|geo|bodyShape"]
 
     def listHistory(self, _shape, **_kwargs):
         return ["body_skinCluster"]
@@ -86,7 +103,8 @@ class _FakeCmds:
         return [0.9, 0.1]
 
 
-def test_skin_query_returns_sparse_read_only_weights():
+def test_skin_query_returns_sparse_read_only_weights(monkeypatch):
+    monkeypatch.setattr(skin_arrays, "SkinClusterTools", ArraySkin)
     context = ApiContext.from_mapping(
         {
             "_api_id": "maya.rig.skin.query_weights",

@@ -12,6 +12,7 @@ import uvicorn
 from cgi_pipeline.paths import REPOSITORY_ROOT
 from cgi_pipeline.server.http_control import HttpControl
 from cgi_pipeline.server.http_lifecycle import lifecycle
+from cgi_pipeline.server.maya_output_monitor import MayaOutputMonitor
 
 
 _LOOPBACK_NAMES = frozenset({'127.0.0.1', 'localhost', '::1'})
@@ -54,7 +55,10 @@ class LoopbackGuard:
 
 async def serve_http(mcp, *, host: str, port: int, metadata_path: Path | None = None):
     """Keep FastMCP's session/server lifespans and transport settings intact."""
-    app = mcp.http_app(transport='streamable-http')
+    # Business state is keyed by durable task/workspace/session IDs, not by an
+    # HTTP transport session. A frontend restart must not invalidate an idle
+    # client's Mcp-Session-Id and force a desktop AppServer restart.
+    app = mcp.http_app(transport='streamable-http', stateless_http=True)
     config = uvicorn.Config(
         LoopbackGuard(app), host=host, port=port, lifespan='on', ws='websockets-sansio',
         log_level=fastmcp.settings.log_level.lower(), timeout_graceful_shutdown=10,
@@ -66,11 +70,16 @@ async def serve_http(mcp, *, host: str, port: int, metadata_path: Path | None = 
         lambda: setattr(server, 'should_exit', True),
     )
     app.routes.extend(control.routes())
+    from cgi_pipeline.server.report_preview import report_routes
+    app.routes.extend(report_routes())
     control.write_metadata()
+    monitor = MayaOutputMonitor()
+    monitor.start()
     try:
         async with mcp._lifespan_manager():
             await server.serve()
     finally:
+        monitor.close()
         control.close()
 
 

@@ -6,6 +6,62 @@ from cgi_pipeline.capabilities.maya.asset.mesh_reduce import search, mesh_io
 from cgi_pipeline.capabilities.maya.asset.proxy_rig import scene_prep, semantic_regions, delivery_review
 
 
+@pytest.mark.parametrize('exists', [True, False])
+def test_master_data_deletes_whole_group_without_dependency_or_value_queries(exists):
+    class Host:
+        deleted = []
+        def objExists(self, node):
+            assert node == '|Group|Geometry|data'
+            return exists
+        def delete(self, node): self.deleted.append(node)
+        def listConnections(self, *args, **kwargs): pytest.fail('data has no dependency check')
+        def getAttr(self, *args, **kwargs): pytest.fail('data has no value check')
+        def listRelatives(self, *args, **kwargs): pytest.fail('delete the whole data group')
+    host = Host()
+    assert scene_prep.remove_master_data(host) == {'removed': exists, 'path': '|Group|Geometry|data'}
+    assert host.deleted == (['|Group|Geometry|data'] if exists else [])
+
+
+@pytest.mark.parametrize('name,members,consumer,valid', [
+    ('textureEditorIsolateSelectSet1',['mesh.f[0:8]'],False,True),
+    ('textureEditorIsolateSelectSet1',[],False,True),
+    ('RIG_SET',['mesh.f[0:8]'],False,False),
+    ('textureEditorIsolateSelectSet1',['mesh.vtx[0]'],False,False),
+    ('textureEditorIsolateSelectSet1',['mesh.f[0:8]'],True,False),
+])
+def test_explicit_uv_editor_selection_preserves_business_sets_and_live_consumers(monkeypatch,name,members,consumer,valid):
+    monkeypatch.setattr(scene_prep,'_node',lambda cmds,value:value)
+    from cgi_pipeline.capabilities.maya.asset.proxy_rig import outside
+    monkeypatch.setattr(outside,'script_sources',lambda cmds:[])
+    class Host:
+        def nodeType(self,node):return 'objectSet' if node==name else 'skinCluster'
+        def sets(self,*a,**k):return members
+        def listConnections(self,*a,**k):return [name+'.message','skin.message'] if consumer else []
+    if valid:
+        assert scene_prep.editor_selections(Host(),[name])==[{'set':name,'members':members}]
+    else:
+        with pytest.raises(ValueError):scene_prep.editor_selections(Host(),[name])
+
+
+def test_unprepared_abc_is_an_actionable_preparation_step_not_whole_mesh_protection(monkeypatch):
+    from cgi_pipeline.capabilities.maya.asset.proxy_rig import inventory
+    monkeypatch.setattr(semantic_regions.geo,'modules',lambda:(SimpleNamespace(getAttr=lambda *a:None),None,None))
+    monkeypatch.setattr(semantic_regions.geo,'mesh_fn',lambda shape:(None,None))
+    monkeypatch.setattr(semantic_regions.regions,'face_vertices',lambda fn:[[0,1,2]])
+    monkeypatch.setattr(semantic_regions,'_abc_live',lambda cmds,node:True)
+    row={'uuid':'source','shape':'mesh','skin':{'name':'skin'},'blendshapes':['bs'],'deformers':[]}
+    result=inventory.regional_candidates({'meshes':[row]})[0]
+    assert result['supported'] is False and result['required_preparation']=={'alembic_targets':True}
+
+
+def test_abc_detection_uses_actual_node_type_not_type_name_substrings(monkeypatch):
+    monkeypatch.setattr(semantic_regions,'_target_nodes',lambda cmds,node:['targetMesh'])
+    monkeypatch.setattr(semantic_regions.geometry_chain,'nodes',lambda cmds,shape:['driver'])
+    for kind,expected in [('AlembicNode',True),('custom_abcHelper',False)]:
+        cmds=SimpleNamespace(listHistory=lambda *a,**kw:['driver'],nodeType=lambda n:kind)
+        assert semantic_regions._abc_live(cmds,'bs') is expected
+
+
 def test_visual_mode_needs_no_similarity_scale_and_never_searches():
     options = search.validate({'mode': 'visual', 'initial_reduction': 82})
     assert options['max_evaluations'] == 1
@@ -38,15 +94,18 @@ def test_normal_capture_does_not_reinterpret_authored_hard_edges():
     assert mesh_io.normal_state(fn, 0)['smooth_corners'] == [False] * 3
 
 
-def test_expression_mask_requires_live_skinned_target_not_static_deltas():
+def test_expression_mask_requires_live_skinned_target_not_static_deltas(monkeypatch):
     data = {'targets': [{'items': [
         {'ids': [0], 'geometry': []},
         {'ids': [1], 'geometry': ['static.outMesh']},
         {'ids': [2], 'geometry': ['live.outMesh']}]}]}
     cmds = SimpleNamespace(listHistory=lambda n, **kw: ['skin'] if n == 'live' else [],
-                           nodeType=lambda n: 'skinCluster')
+                           nodeType=lambda n: 'skinCluster',objectType=lambda n,**kw:n=='skin',
+                           polyEvaluate=lambda n,**kw:3)
+    monkeypatch.setattr(semantic_regions.geometry_chain, 'deformers',
+                        lambda cmds, shape: ['skin'] if shape == 'live' else [])
     ids = semantic_regions.live_skin_vertices(cmds, data)
-    assert ids == {2}
+    assert ids == {0,1,2}
 
 
 def test_visual_review_cannot_call_continue_reducing_ready():
@@ -91,6 +150,34 @@ def test_no_live_skin_means_no_automatic_head_or_finger_protection(monkeypatch):
     assert len(rows)==1 and rows[0]['faces']==[0,1] and rows[0]['keep_face_ratio']==.2
 
 
+def test_work_groups_distinguish_artificial_cuts_from_whole_shell_borders():
+    from cgi_pipeline.capabilities.maya.asset.mesh_reduce import adaptive
+    groups=[{'name':'first','faces':[3],'reduction':80,'reason':'first role'},
+            {'name':'second','faces':[7],'reduction':60,'reason':'second role'}]
+    # Two triangles of each quad: shared internal diagonals are not group cuts.
+    arrays={'triangles':[[0,1,2],[0,2,3],[4,5,6],[4,6,7]],'polygon_ids':[3,3,7,7]}
+    result=adaptive.plan_groups(arrays,{'work_groups':groups},None)
+    assert [g['preserve_border'] for g in result['groups']]==[False,False]
+    # The same groups now divide one continuous surface across edge (1,2).
+    arrays['triangles']=[[0,1,2],[0,2,3],[1,4,5],[1,5,2]]
+    result=adaptive.plan_groups(arrays,{'work_groups':groups},None)
+    assert [g['preserve_border'] for g in result['groups']]==[True,True]
+    assert [g['cut_vertices'] for g in result['groups']]==[[1,2],[1,2]]
+
+
+def test_vertex_only_contact_does_not_create_a_stitching_border():
+    from cgi_pipeline.capabilities.maya.asset.mesh_reduce import adaptive
+    groups=[{'faces':[0]},{'faces':[1]}]
+    assert adaptive._explicit_cut_groups({'triangles':[[0,1,2],[2,3,4]],'polygon_ids':[0,1]},groups)==set()
+
+
+def test_cut_vertices_cannot_silently_disappear_during_native_reduce():
+    from cgi_pipeline.capabilities.maya.asset.mesh_reduce import cached_reduce
+    cached_reduce._check_cut_identity({'cut_vertices':[1,2]},[0,1,2,7])
+    with pytest.raises(RuntimeError,match='stitching vertices'):
+        cached_reduce._check_cut_identity({'cut_vertices':[1,2]},[0,2,7])
+
+
 def test_fit_skeleton_discovery_does_not_depend_on_hierarchy(monkeypatch):
     cmds=SimpleNamespace(ls=lambda *a,**kw:['|Group|FitSkeleton','|else|rig:FitSkeleton','|FitSkeletonExtra'],
                          objExists=lambda n:True)
@@ -106,5 +193,9 @@ def test_visual_mode_requires_a_decision_for_every_part():
         visual_decisions_required=True)['decision']=='pending_review'
     data['part_decisions']=[{'part':'body','decision':'accept','focus':'main volume',
                             'observation':'volume retained','views':['body']}]
+    assert delivery_review.normalize(data,labels,['body'],True,
+        visual_decisions_required=True)['decision']=='pending_review'
+    data['part_decisions'][0].update(structure='curved mass with waist transition',
+                                    adjustment='keep the current body surface')
     assert delivery_review.normalize(data,labels,['body'],True,
         visual_decisions_required=True)['decision']=='ready_for_user'

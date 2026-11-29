@@ -34,7 +34,7 @@ recovery:
 - 失败先看回执；已有目标改用新的明确输出路径，未知状态先恢复原task_id。
 help:
   summary: 将一份已保存Maya与该资产材质JSON实际引用的贴图打成独立ZIP；包内只有Maya和贴图，框架中间物不进入交付。
-  usage: execute_api(pipeline.pipeline.package_asset, params={scene_path, materials_path, output_path})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 原blender_to_maya_full_build开启pack_textures后，在save之后由完整工作流调用。
   safety: 仅当前任务工作区，输入只读，不覆盖已有ZIP，不执行DCC，不作额外资产质量判断。
 tests:

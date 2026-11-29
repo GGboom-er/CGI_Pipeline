@@ -37,6 +37,8 @@ Actionability = Literal[
     "IDENTICAL", "ORIG_INJECT",
     "MODIFIED", "MERGE", "SPLIT",
 ]
+GEOMETRY_MATCH_ACTIONS = ("IDENTICAL", "ORIG_INJECT")
+GEOMETRY_DIFFERENCE_ACTIONS = ("MODIFIED", "MERGE", "SPLIT")
 
 
 class PairDetail(TypedDict, total=False):
@@ -121,7 +123,8 @@ class CompareResult(TypedDict, total=False):
       target_only_dags  — rig 独有清单（不属于任何组）
 
     审计/报告字段（保留）：
-      total_issues / label_a/b / source_a/b
+      total_issues — 有几何差异的配对数与两侧独有网格数之和
+      label_a/b / source_a/b
       paired / only_a / only_b / merge_groups / split_groups
       hierarchy / textures
     """
@@ -339,7 +342,7 @@ def compare(info_a, info_b, label_a="A", label_b="B",
             if k in p:
                 detail[k] = p[k]
         result["paired"].append(detail)
-        if p["actionability"] != "IDENTICAL":
+        if p["actionability"] in GEOMETRY_DIFFERENCE_ACTIONS:
             result["total_issues"] += 1
 
     # NEW 和 DELETE

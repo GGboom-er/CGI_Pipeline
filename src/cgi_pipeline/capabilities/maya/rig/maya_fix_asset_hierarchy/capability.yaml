@@ -86,7 +86,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 消费 maya_check_asset_hierarchy 的检查结果，按检查结果把旧绑定几何根归一化为 |Group|Geometry|RIG_geo，并只删除安全空顶层节点。
-  usage: execute_api(maya.rig.maya_fix_asset_hierarchy, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 消费 maya_check_asset_hierarchy 的检查结果，按检查结果把旧绑定几何根归一化为 |Group|Geometry|RIG_geo，并只删除安全空顶层节点。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

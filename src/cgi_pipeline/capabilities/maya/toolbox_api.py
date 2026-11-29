@@ -28,6 +28,7 @@ def _module(name):
 def execute(params, context):
     started = time.perf_counter()
     api_id = context.extras["_api_id"]
+    version = context.extras.get('_api_version') or '1.0.0'
     try:
         if api_id == "maya.animation.retarget.transfer":
             output = _module("DCC.maya.anim_tools.retarget.scene").transfer(**params)
@@ -35,8 +36,8 @@ def execute(params, context):
             output = _module("DCC.maya.rig_tools.skeleton.zero_joint_scales").normalize(**params)
         else:
             raise ValueError("Unknown toolbox API: " + api_id)
-        return make_api_receipt(api_id, "1.0.0", "SUCCESS", started, input_data=dict(params), output=output)
+        return make_api_receipt(api_id, version, "SUCCESS", started, input_data=dict(params), output=output)
     except Exception as error:
-        return make_api_receipt(api_id, "1.0.0", "ERROR", started, input_data=dict(params),
+        return make_api_receipt(api_id, version, "ERROR", started, input_data=dict(params),
                                 error_code="TOOLBOX_OPERATION_FAILED", error=str(error),
                                 recovery_hint="Inspect inputs and the registered tool source; do not retry a scene write blindly.")

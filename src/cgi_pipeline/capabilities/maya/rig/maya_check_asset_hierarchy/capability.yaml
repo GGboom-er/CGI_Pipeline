@@ -80,7 +80,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 纯 QC 检查：从项目配置读取当前 stage 的标准几何根，确认标准根存在、标准根下有有效 mesh，并输出层级修复节点需要消费的只读事实。
-  usage: execute_api(maya.rig.maya_check_asset_hierarchy, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 纯 QC 检查：从项目配置读取当前 stage 的标准几何根，确认标准根存在、标准根下有有效 mesh，并输出层级修复节点需要消费的只读事实。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

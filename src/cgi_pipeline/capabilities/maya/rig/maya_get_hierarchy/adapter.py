@@ -7,6 +7,9 @@ def _implementation(payload):
     import maya.cmds as cmds
     params = payload.get("parameters", {}) or {}
     root = str(params.get("root") or "|").strip() or "|"
+    if root != "|":
+        from cgi_pipeline.capabilities.maya.scene_core import _long
+        root = _long(cmds, root)
     depth = int(params.get("depth", -1))
     include_shapes = bool(params.get("include_shapes", False))
     if root != "|" and not cmds.objExists(root):

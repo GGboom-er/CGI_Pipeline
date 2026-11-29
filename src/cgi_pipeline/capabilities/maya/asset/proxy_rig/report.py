@@ -4,6 +4,8 @@ from __future__ import annotations
 import base64
 import html
 import json
+import re
+from datetime import datetime
 import time
 from pathlib import Path
 
@@ -87,6 +89,76 @@ def part_summaries(build):
     return result
 
 
+
+def _comparison_panels(parts, views, specifications, decisions, render_pair):
+    """Group additional captures under their part, keeping unmatched views accessible."""
+    from .delivery_review import PART_DECISIONS
+
+    esc = html.escape
+    by_part = {p['id']: [] for p in parts}
+    specs = {v['label']: v for v in specifications}
+    reviewed = {d['part']: d for d in decisions}
+    extra = []
+    for key in views:
+        if key in ('front', 'side', 'back') or key in by_part:
+            continue
+        spec = specs.get(key, {})
+        owner = spec.get('part_id')
+        if owner not in by_part:
+            sources = set(spec.get('sources', []))
+            matches = [p['id'] for p in parts if sources and sources <= set(p['sources'])]
+            if len(matches) != 1:
+                matches = [p for p in by_part if key.casefold().startswith(p.casefold())]
+            owner = matches[0] if len(matches) == 1 else None
+        (by_part[owner] if owner in by_part else extra).append(key)
+
+    groups = [(p['label'], [p['id'], *by_part[p['id']]], p) for p in parts]
+    if extra:
+        groups.append(('其他视图', extra, None))
+    if not groups:
+        return ''
+
+    def tabs(items, css, label):
+        buttons = []
+        for i, (target, caption) in enumerate(items):
+            selected = 'true' if i == 0 else 'false'
+            buttons.append(f'<button role="tab" id="tab-{target}" aria-controls="{target}" '
+                           f'aria-selected="{selected}" tabindex="{0 if i == 0 else -1}">{esc(caption)}</button>')
+        return f'<div class="{css}" role="tablist" aria-label="{esc(label)}">' + ''.join(buttons) + '</div>'
+
+    nav = [(f'part-{i}', name) for i, (name, _, _) in enumerate(groups)]
+    panels = []
+    for i, (label, keys, part) in enumerate(groups):
+        target = nav[i][0]
+        heading = f'<strong>{esc(label)}</strong>'
+        observation = ''
+        if part:
+            old, new = part['before_faces'], part['after_faces']
+            change = '几何保留，未减面' if old == new else f"减少 {part['reduction_percent']:.1f}%"
+            heading += f'<span>{old:,} → {new:,} 面 · {change}</span>'
+            if part['merged_models']:
+                heading += f"<span>{part['merged_models']} 个模型参与合并</span>"
+            decision = reviewed.get(part['id'])
+            if decision:
+                heading += '<b>' + esc(PART_DECISIONS[decision['decision']]) + '</b>'
+                observation = '<p class="observation">' + esc(decision['observation']) + '</p>'
+        captures = []
+        subnav = []
+        for j, key in enumerate(keys):
+            spec = specs.get(key, {})
+            title = spec.get('title') or (label if part and key == part['id'] else key)
+            slot = f'subpanel-{i}-{j}'
+            subnav.append((slot, title))
+            hidden = ' hidden' if j else ''
+            captures.append(f'<div class="view-panel" id="{slot}"{hidden}>{render_pair(key)}</div>')
+        hidden = ' hidden' if i else ''
+        panels.append(f'<div class="part-panel" role="tabpanel" id="{target}" aria-labelledby="tab-{target}"{hidden}>'
+                      f'<div class="part-heading">{heading}</div>{observation}'
+                      + (tabs(subnav, 'view-tabs', label) if len(subnav) > 1 else '') + ''.join(captures) + '</div>')
+    return ('<section class="parts"><h2>部位对比 <small>左原件 / 右优化后 · 点击放大</small></h2>'
+            + tabs(nav, 'part-tabs', '部位') + ''.join(panels) + '</section>')
+
+
 def write_delivery(build_path, before_views_path, after_views_path, validation_path, output_path, execution_path=None, review_path=None):
     from .safety import managed
     from . import delivery_review
@@ -114,15 +186,34 @@ def write_delivery(build_path, before_views_path, after_views_path, validation_p
         [p['id'] for p in parts], validation['passed'], planned_views,
         expression_required=any(o.get('blendshape',{}).get('node') for o in build.get('regional_outputs',[])),
         visual_decisions_required=any(s.get('mode')=='visual' for s in searches))
+    from .delivery_gate import assess
+    gate=assess(build_path,Path(validation_path).with_suffix('.gate.json'))
+    if not gate['passed'] and review['decision']=='ready_for_user':
+        review['decision']='needs_revision' if gate['violations'] else 'pending_review'
+    continuation=dict(gate['continuation'])
+    if gate['passed'] and review['decision']!='ready_for_user':
+        continuation.update(status='CONTINUE',action='revise_or_complete_visual_review',publish=False,
+                            resume_stage='review',parts=[d['part'] for d in review['part_decisions'] if d['decision']!='accept'])
     def image(view):
         encoded = base64.b64encode(managed(view['output_path'], suffix={'.png'}).read_bytes()).decode('ascii')
         return '<img alt="'+esc(view['label'])+'" src="data:image/png;base64,'+encoded+'">'
+    view_specs = {v['label']:v for v in build['plan'].get('review_views', [])}
+    geometry_rows = {r['source_uuid']:r for r in build.get('geometry_rows', [])}
     def pair(key):
         if key not in prior or key not in current:
             raise ValueError('Missing before/after image: '+key)
-        buttons = ''.join('<button data-mode-button="'+mode+'" aria-pressed="'+str(mode=='after').lower()+'">'+label+'</button>'
-                          for mode,label in [('before','优化前'),('after','优化后'),('split','并排比较')])
-        return '<div class="compare" id="view-'+esc(key)+'" data-mode="after"><div class="toolbar">'+buttons+'<span>点击放大</span></div><div class="pair"><figure>'+image(prior[key])+'<figcaption>优化前</figcaption></figure><figure>'+image(current[key])+'<figcaption>优化后</figcaption></figure></div></div>'
+        metric = ''
+        spec = view_specs.get(key, {})
+        sources = set(spec.get('sources') or [])
+        rows = [geometry_rows[u] for u in sources if u in geometry_rows]
+        if sources and len(rows) == len(sources) and all('after' in r for r in rows):
+            old = sum(r['before']['counts']['faces'] for r in rows)
+            new = sum(r['after']['counts']['faces'] for r in rows)
+            metric = f'<p>{old:,} → {new:,} 面</p>'
+        return (metric + f'<div class="compare" id="view-{esc(key)}" data-mode="split"><div class="pair">'
+                f'<figure>{image(prior[key])}<figcaption>原件</figcaption></figure>'
+                f'<figure>{image(current[key])}<figcaption>优化后</figcaption></figure></div>'
+                f'<button class="enlarge" aria-label="放大 {esc(key)} 前后对比">放大对比 ↗</button></div>')
     t = build['timing_seconds']
     weight_time = build.get('source_processing_times', {}).get('source_weights', 0.)
     assembly_time = sum(build.get('source_processing_times', {}).get(k,0.) for k in ('join','bind'))
@@ -153,72 +244,75 @@ def write_delivery(build_path, before_views_path, after_views_path, validation_p
         steps.insert(-1,('7 最终清理与控制器准备', '候选文件',
                       f"删除 {f['deleted_sources']:,} 个施工原件；控制器 Tag {controls.get('tagged_count', 0):,} 个",
                       f['total_seconds']))
+    # Use the recorded verification time so regenerating a report does not extend production time.
+    proof_path = Path(validation_path).with_suffix('.gate.json')
+    proof = load(proof_path) if gate['passed'] else {}
+    started_at = execution.get('task_started_at')
+    ended_at = proof.get('collected_at')
+    if started_at and ended_at:
+        try:
+            start = datetime.fromisoformat(started_at)
+            if start.tzinfo is not None and ended_at >= start.timestamp():
+                steps.append(('制作至复开验证', '含判断和等待', '截至本次交付验证取证', ended_at-start.timestamp()))
+        except (TypeError, ValueError, OverflowError):
+            pass
     timing = ''.join('<tr>'+''.join('<td>'+esc(v)+'</td>' for v in (n,i,o,duration(sec)))+'</tr>' for n,i,o,sec in steps)
-    cards = ''.join('<section><h3>'+esc(p['label'])+'</h3><p class="metric">'+f"{p['before_faces']:,} → {p['after_faces']:,} 面"+' <span>'+f"减少 {p['reduction_percent']:.1f}% · {p['merged_models']} 个模型参与合并"+'</span></p>'+pair(p['id'])+'</section>' for p in parts)
-    summary = ''.join('<tr>'+''.join('<td>'+esc(v)+'</td>' for v in (p['label'],p['merged_models'],f"{p['before_faces']:,}",f"{p['after_faces']:,}",f"{p['reduction_percent']:.1f}%"))+'</tr>' for p in parts)
-    three = ''.join('<section><h3>'+name+'</h3>'+pair(key)+'</section>' for key,name in [('front','正面'),('side','侧面'),('back','背面')])
-    def wing_metric(letter):
-        groups=[g for g in build['plan']['merge_groups'] if g['output_name'].endswith('wing_'+letter)]
-        ids={u for g in groups for u in g['sources']}; names={g['output_name'] for g in groups}
-        old=sum(r['before']['counts']['faces'] for r in build.get('geometry_rows',[]) if r['source_uuid'] in ids)
-        new=sum(r['faces'] for r in build['outputs'] if r['result'].rsplit('|',1)[-1] in names)
-        return (f'<p class="metric">{old:,} → {new:,} 面 <span>减少 {100*(1-new/old):.1f}% · {len(ids)} 个模型参与合并</span></p>') if old else ''
-    wing_states = ''.join('<section><h3>翅膀 '+letter+' 状态</h3>'+wing_metric(letter)+pair('wing_'+letter)+'</section>'
-                          for letter in 'ABCD' if 'wing_'+letter in prior and 'wing_'+letter in current)
+    cards = _comparison_panels(parts, current, build['plan'].get('review_views', []), review['part_decisions'], pair)
+    three = ''.join('<article><h3>'+name+'</h3>'+pair(key)+'</article>'
+                    for key,name in [('front','正面'),('side','侧面'),('back','背面')])
     region_names={'head_expression':'头部与颈部过渡','hands':'手部保护区','body_surface':'可优化身体','cloth_surface':'连体服装主体'}
     region_rows=''.join('<tr>'+''.join('<td>'+esc(v)+'</td>' for v in
         (region_names.get(r['region'],r['region']),f"{r['before_faces']:,}",f"{r['after_faces']:,}",f"{100*(1-r['after_faces']/r['before_faces']):.1f}%"))+'</tr>'
         for out in build.get('regional_outputs',[]) for r in out['regions'])
     regional_table=('<details><summary>区域细分</summary><table><tr><th>区域</th><th>优化前面数</th><th>优化后面数</th><th>减少比例</th></tr>'+region_rows+'</table></details>') if region_rows else ''
-    if 'head_detail' in prior and 'head_detail' in current:
-        regional_table += '<section><h3>头部表情区近景</h3>'+pair('head_detail')+'</section>'
-    if 'hair_front' in prior and 'hair_front' in current:
-        regional_table += '<section><h3>头发正面 · 刘海密度</h3>'+pair('hair_front')+'</section>'
-    shown=set(p['id'] for p in parts)|{'front','side','back','head_detail','hair_front'}|{'wing_'+c for c in 'ABCD'}
-    for view in build['plan'].get('review_views',[]):
-        key=view['label']
-        if key in shown or key not in prior or key not in current:continue
-        sources=set(view.get('sources',[]))
-        rows=[r for r in build.get('geometry_rows',[]) if r['source_uuid'] in sources]
-        metric=''
-        if rows:
-            a=sum(r['before']['counts']['faces'] for r in rows);b=sum(r['after']['counts']['faces'] for r in rows)
-            metric=f'<p class="metric">{a:,} → {b:,} 面 <span>减少 {100*(1-b/a):.1f}%</span></p>'
-        regional_table += '<section><h3>'+esc(view.get('title',key))+'</h3>'+metric+pair(key)+'</section>'
-        shown.add(key)
     part_labels = {p['id']:p['label'] for p in parts} | {'overall':'整体'}
     check_labels = delivery_review.CHECKS | {'structure':'结构'}
     badges = ''.join('<span class="review-check" data-status="'+v['status']+'">'+esc(check_labels[k])+'：'+delivery_review.STATUS_LABELS[v['status']]+'</span>' for k,v in review['checks'].items())
     issue_rows = ''.join('<tr>'+''.join('<td>'+esc(v)+'</td>' for v in (
         ' / '.join(part_labels[p] for p in issue['parts']),issue['problem'],issue['cause'],issue['action']))+'</tr>'
         for issue in review['issues'] if issue['state']=='open')
-    visual_notes = '<section class="review" data-decision="'+review['decision']+'"><h2>审查结果：'+decision_label+'</h2><div class="review-checks">'+badges+'</div>'
-    if review['part_decisions']:
-        visual_notes += '<table><tr><th>部位</th><th>决定</th><th>关注点</th><th>实际观察</th></tr>'+''.join(
-            '<tr>'+''.join('<td>'+esc(v)+'</td>' for v in (part_labels[d['part']],delivery_review.PART_DECISIONS[d['decision']],d['focus'],d['observation']))+'</tr>'
-            for d in review['part_decisions'])+'</table>'
+    visual_notes = '<section class="review" data-decision="'+review['decision']+'"><h2>审查结论 <span>'+decision_label+'</span></h2><p>'+str(len(review['reviewed_views']))+' 组视图已审查。</p><div class="review-checks">'+badges+'</div>'
     if issue_rows:
         visual_notes += '<table id="review-issues"><tr><th>部位</th><th>问题</th><th>原因</th><th>处理</th></tr>'+issue_rows+'</table>'
     if review['missing_views'] or review['unreviewed_views']:
         visual_notes += '<details><summary>审查缺口</summary><p>'+esc('缺少视图：'+', '.join(review['missing_views']) if review['missing_views'] else '')+'</p><p>'+esc('尚未审查：'+', '.join(review['unreviewed_views']) if review['unreviewed_views'] else '')+'</p></details>'
+    visual_notes += '<p>交付检查'+('通过' if gate['passed'] else '未放行')+'。</p>'
+    for blocker in gate['violations']+gate['missing']:
+        visual_notes += '<p>'+esc(blocker)+'</p>'
     visual_notes += '</section>'
+    revision=build.get('delivery_revision')
+    if revision:
+        visual_notes += '<section class="review"><h2>交付修正</h2><p>'+esc(
+            '已将 '+str(revision.get('scalar_consumers_rewired',0))+' 条组合表情读数迁入代理，删除 '+str(len(revision.get('deleted_sources',[])))+' 个原来保留的旧输入；cgi_proxy_binding_inputs 已清空删除。')+'</p>'
+        if revision.get('wrap'):
+            visual_notes += '<p>原生 wrap 已由保留完整对应的代理头部驱动，静态基准按同一映射裁成头部范围；旧身体、旧衣服和旧全身 wrap 基准已删除。Proxy Mesh Vis 已保存为 off。</p>'
+        sample=revision.get('sample_validation',{})
+        visual_notes += '<p>'+esc('头部转动与组合表情有界抽查：'+('通过' if sample.get('passed') else '待检查')+'；迁移前后最大坐标差 '+str(sample.get('maximum_difference','未记录'))+'。完整动画与全部表情姿态未验收。本次修正总耗时未单独完整计时，原制作计时不含修正。')+'</p>'
+        for view in revision.get('final_views',[]):
+            visual_notes += '<figure>'+image(view)+'<figcaption>'+esc(view['label'])+' · Proxy Mesh Vis off 的真实交付状态</figcaption></figure>'
+        if revision.get('final_views'):
+            visual_notes += '<p>下面沿用原减面前后几何对比；其整体图保持原显隐比较条件，交付显隐以上图为准。各翼组局部图按明确的对应状态比较。</p>'
+        visual_notes += '</section>'
     ratio = 100*(1-build['after']['faces']/build['before']['faces'])
-    title = esc(build['character'])+' · Proxy Rig 候选'
+    version = re.search(r'_proxyRig_(v\d+)(?:\D|$)', Path(build['output_path']).stem, re.I)
+    title = esc(build['character']) + ' · Proxy Rig' + (' · ' + version.group(1) if version else '')
+    cache = build.get('geometry_cache') or {}
+    cache_note = '本次构建未记录几何缓存统计。'
+    if isinstance(cache, dict):
+        fields = [('count', '条目'), ('hits', '命中'), ('misses', '未命中')]
+        figures = [f'{label} {cache[key]}' for key, label in fields if isinstance(cache.get(key), int)]
+        if figures:
+            cache_note = ' · '.join(figures)
     text = Path(__file__).with_name('delivery.html').read_text(encoding='utf-8')
     values = {
         'TITLE': title, 'TOTAL': f"{build['before']['faces']:,} → {build['after']['faces']:,} 面 <span>整体减少 {ratio:.1f}%</span>",
         'FILE_URI': esc(Path(build['output_path']).as_uri()), 'FILE_PATH': esc(build['output_path']),
-        'MASTER_VERSION': esc(build['source_master']['version']), 'VISUAL_NOTES': visual_notes,
-        'TIMING': timing, 'BUILD_TIME': duration(build['timing_totals_seconds']['api_before_report']),
-        'SUMMARY': summary, 'REGIONS': regional_table,
-        'PARTS': cards, 'WINGS': wing_states, 'THREE_VIEWS': three}
-    values.update({
+        'VISUAL_NOTES': visual_notes, 'TIMING': timing, 'REGIONS': regional_table,
+        'PARTS': cards, 'THREE_VIEWS': three,
+        'CACHE': '<details class="geometry-cache"><summary>减面缓存</summary><p>'+esc(cache_note)+'</p></details>',
         'SOURCE_NOTE': 'Master '+esc(build['source_master']['version'])+' · 模型 '+f"{build['before']['meshes']:,} → {build['after']['meshes']:,}",
-        'BUILD_SCOPE': '构建 '+duration(build['timing_totals_seconds']['api_before_report']),
-        'WINGS_SECTION': '<h2>翅膀切换状态</h2>'+wing_states,
-        'THREE_SECTION': '<h2>整体三视图</h2>'+three})
-    for key, value in values.items():
-        text = text.replace('%%'+key+'%%', value)
+        'BUILD_SCOPE': '构建 '+duration(build['timing_totals_seconds']['api_before_report'])}
+    text = re.sub(r'%%([A-Z_]+)%%', lambda match: values[match[1]], text)
     target = managed(output_path, suffix={'.html'})
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding='utf-8')
@@ -227,7 +321,7 @@ def write_delivery(build_path, before_views_path, after_views_path, validation_p
                           [('build',build_path),('before',before_views_path),('after',after_views_path),
                            ('validation',validation_path),('review',review_input)]},
              'source_scene':build['source_scene'],'output_path':build['output_path'],
-             'before':build['before'],'after':build['after'],'review':review,
+             'before':build['before'],'after':build['after'],'review':review,'delivery_revision':revision,'delivery_gate':gate,'continuation':continuation,
              'steps':[{'name':n,'input':i,'result':o,'seconds':sec} for n,i,o,sec in steps],
              'parts':[{k:v for k,v in p.items() if k!='sources'} for p in parts],
              'views':{'before':before,'after':after}}
@@ -258,7 +352,7 @@ def write_geometry_trial(data, before, after, comparison, output_path):
         'PARTS':'<section><h3>前臂羽毛</h3>'+pair+'</section>',
         'WINGS_SECTION':'','THREE_SECTION':'',
         'DISPLAY_NOTE':'默认灰材质、线框、默认灯光强度 1、双面照明和 Un-tone-mapped (sRGB)。本次只观察一个局部，不重复拍整角色三视图。'}
-    text = Path(__file__).with_name('delivery.html').read_text(encoding='utf8')
+    text = Path(__file__).with_name('geometry_trial.html').read_text(encoding='utf8')
     for key,value in values.items(): text=text.replace('%%'+key+'%%',value)
     if '%%' in text: raise ValueError('Unfilled trial report field')
     target=managed(output_path,suffix={'.html'});target.write_text(text,encoding='utf8')

@@ -38,6 +38,7 @@ def test_real_adapter_function_preserves_all_api_states(monkeypatch, host, statu
     outputs = []
     namespace = {'json': json, 'traceback': __import__('traceback'),
                  'cmds': object(), 'bpy': SimpleNamespace(data=SimpleNamespace(filepath='')),
+                 '_scene_command_seen': False,
                  '_write_result': lambda *args: outputs.append(args)}
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)
     monkeypatch.setattr('cgi_pipeline.execution.execute_api', lambda *a: {'status': status})
@@ -73,7 +74,7 @@ def test_foreground_wait_false_returns_before_host_completes_and_recovers(runtim
         return {'task_id': payload['task_id'], 'status': 'PARTIAL', 'detail': receipt}
     monkeypatch.setattr(foreground_client, 'submit_foreground_task', host)
     try:
-        result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(
+        result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(
             api_id='maya.scene.selection.get', execution_mode='foreground', foreground_port=1, wait=False)))
         assert result['status'] == 'SUBMITTED'
         assert started.wait(1) and not finished.is_set()
@@ -91,6 +92,47 @@ def test_foreground_exception_has_recoverable_terminal(runtime):
     payload = {'task_id': 'api-isolated-exception', 'api_id': 'test.api'}
     result = internals._run_foreground_workspace(broken, payload)
     assert result['status'] == internals.get_task_result(payload['task_id'])['status'] == 'ERROR'
+
+
+def test_foreground_report_initialization_failure_is_terminal_without_host_dispatch(runtime, monkeypatch):
+    from cgi_pipeline.core import task_report_writer
+    payload = dict(task_id='api-report-failure', api_id='maya.scene.selection.get',
+                   project='default', business_task_id='REPORTFAIL', workspace_id='', scene_action='open')
+    workspace.start_operation(payload, 'api')
+    def broken(*args):
+        raise OSError('report initialization unavailable')
+    monkeypatch.setattr(task_report_writer, 'init_report', broken)
+    def host(*args, **kwargs):
+        pytest.fail('host must not run after report initialization failed')
+    result = internals._run_foreground_workspace(host, payload)
+    recovered = internals.get_task_result(payload['task_id'])
+    assert result['status'] == recovered['status'] == 'ERROR'
+    assert recovered['terminal'] is True
+    assert result['error_code'] == 'REPORT_INITIALIZATION_FAILED'
+    state = workspace._read(workspace.operation_paths(payload['run_dir'], payload['task_id'])['state'])
+    assert state['status'] == 'ERROR'
+
+
+def test_foreground_publication_failure_preserves_native_receipt(runtime, monkeypatch):
+    from cgi_pipeline.core import task_report_writer
+    payload = dict(task_id='api-publication-failure', api_id='maya.scene.selection.get',
+                   project='default', business_task_id='PUBLISHFAIL', scene_action='open')
+    workspace.start_operation(payload, 'api')
+    def broken(*args, **kwargs):
+        raise OSError('publication unavailable')
+    monkeypatch.setattr(task_report_writer, 'upsert_step_finished', broken)
+    receipt = make_api_receipt(payload['api_id'], '1', 'SUCCESS', time.perf_counter(),
+                               output={'completed_native': True})
+    def host(*args, **kwargs):
+        internals._append_submission_audit(payload['task_id'], payload['api_id'], 'foreground',
+                                          'SUCCESS', json.dumps(receipt))
+        return {'status': 'SUCCESS', 'detail': receipt}
+    result = internals._run_foreground_workspace(host, payload)
+    assert result['status'] == 'SUCCESS'
+    assert result['report_error'] == 'publication unavailable'
+    recovered = internals.get_task_result(payload['task_id'])
+    assert recovered['status'] == 'SUCCESS' and recovered['terminal']
+    assert recovered['receipt']['output']['completed_native'] is True
 
 
 def test_workflow_inputs_are_derived_and_missing_inputs_do_not_start_workers(monkeypatch):
@@ -143,7 +185,7 @@ def test_ue_public_foreground_uses_existing_bridge_and_recovers(runtime, monkeyp
         return {'status': 'SUCCESS', 'result': make_api_receipt(
             'ue.scene.selection.get', '1.0', status, time.perf_counter(), output={'items': []})}
     monkeypatch.setattr(foreground_client, 'execute_python', bridge)
-    result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(
+    result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(
         api_id='ue.scene.selection.get', execution_mode='foreground', foreground_port=59123)))
     assert result['status'] == status, result
     assert sent[0][0] == 59123 and "['unreal_module'] = unreal" in sent[0][1]
@@ -154,14 +196,14 @@ def test_ue_foreground_rejects_missing_port_before_bridge(runtime, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError('must not contact UE')
     monkeypatch.setattr('cgi_pipeline.hosts.ue.foreground_client.execute_python', forbidden)
-    result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(
+    result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(
         api_id='ue.scene.selection.get', execution_mode='foreground')))
     assert result['error_code'] == 'FOREGROUND_PORT_REQUIRED'
 
 
 def test_every_foreground_only_ue_api_has_a_reachable_submission_and_session_binding(runtime, monkeypatch):
     from cgi_pipeline.catalog import snapshot
-    from cgi_pipeline.server.tools_readonly import execute_call_template
+    from cgi_pipeline.server.scoped_templates import scoped_templates
     seen = []
     def bridge(port, code, description):
         api_id = description.removeprefix('CGI API ')
@@ -172,8 +214,8 @@ def test_every_foreground_only_ue_api_has_a_reachable_submission_and_session_bin
     selected = [spec for spec in specs.values() if spec['executor'] == 'ue' and spec['execution_modes'] == ['foreground']]
     assert len(selected) >= 11
     for spec in selected:
-        template = execute_call_template(spec, version)
-        assert any(binding['path'] == ['params', 'foreground_port'] for binding in template['requires_binding'])
+        template = scoped_templates(spec, version)[0]
+        assert any(binding['path'] == ['session_id'] for binding in template['requires_binding'])
         arguments = template['arguments']
         for binding in template['requires_binding']:
             kind = binding.get('type', 'string')
@@ -185,7 +227,9 @@ def test_every_foreground_only_ue_api_has_a_reachable_submission_and_session_bin
             for key in binding['path'][:-1]:
                 target = target[key]
             target[binding['path'][-1]] = value
-        result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(**arguments['params'])))
+        values = {k: v for k, v in arguments.items() if k in spec['inputs']} if template['tool'] in ('invoke_editor', 'run_script') else (arguments.get('call') or arguments['calls'][0])['params']
+        result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(api_id=spec['api_id'], params=values,
+            execution_mode='foreground', foreground_port=1, expected_catalog_version=version)))
         assert result['status'] == 'SUCCESS', (spec['api_id'], result)
     assert set(seen) == {spec['api_id'] for spec in selected}
 
@@ -205,7 +249,7 @@ def test_workflow_template_crosses_real_mcp_schema_without_execution(monkeypatch
             monkeypatch.setattr(tools_operations, '_submit_workflow', lambda payload: {
                 'status': 'SUBMITTED', 'task_id': 'wf-isolated', 'bound_inputs': payload['extra_params']})
             result = await client.call_tool(template['tool'], args)
-            assert result.data['bound_inputs'] == args['params']['extra_params']
+            assert result.structured_content['bound_inputs'] == args['params']['extra_params']
     asyncio.run(run())
 
 
@@ -217,7 +261,7 @@ def test_workflow_binds_inputs_through_task_execution_and_recovery(runtime, monk
     abc, materials = runtime.root / 'fixture.abc', runtime.root / 'fixture_materials.json'
     abc.write_bytes(b'isolated fake abc')
     materials.write_text('{}', encoding='utf-8')
-    result = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    result = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         workflow_id='input-binding-fixture', workspace_id=first['workspace_id'],
         extra_params={'abc_path': str(abc), 'materials_path': str(materials)})))
     assert result['status'] == 'WORKFLOW_SUCCESS', result
@@ -246,7 +290,7 @@ def test_foreground_batch_wait_false_returns_before_batch_finishes(runtime, monk
         return {'task_id': payload['task_id'], 'status': 'SUCCESS'}
     monkeypatch.setattr('cgi_pipeline.server.foreground_client.submit_foreground_batch_task', host)
     try:
-        result = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(
+        result = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(
             calls=[{'api_id': 'maya.scene.selection.get', 'params': {}}],
             execution_mode='foreground', foreground_port=1, wait=False)))
         assert result['status'] == 'SUBMITTED' and started.wait(1) and not finished.is_set()
@@ -285,7 +329,7 @@ def test_public_workflow_resolves_asset_then_reuses_workspace_source(runtime, mo
     monkeypatch.setattr('cgi_pipeline.core.tasks._create_worker', lambda host, *args, **kwargs: workers[host])
     monkeypatch.setattr(dcc_factory, '_warm_pool', {host: {'worker': worker, 'task_count': 0}
                                                  for host, worker in workers.items()})
-    result = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    result = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         workflow_id='blender_to_maya_full_build', project='default', asset_name='dtb')))
     assert result['status'] == 'WORKFLOW_SUCCESS', result
     assert resolved == [('chr', 'dtb', {'pipeline': 'model', 'ext_filter': ['.blend']})]
@@ -293,7 +337,7 @@ def test_public_workflow_resolves_asset_then_reuses_workspace_source(runtime, mo
     assert '{{input.' not in json.dumps([call['api_params'] for call in runtime.calls])
     assert Path(runtime.calls[0]['source_path']).is_file()
     before_opens = len(runtime.opened)
-    again = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    again = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         workflow_id='blender_to_maya_full_build', workspace_id=result['workspace_id'])))
     assert again['status'] == 'WORKFLOW_SUCCESS', again
     assert len(resolved) == 1 and len(runtime.opened) == before_opens
@@ -305,7 +349,7 @@ def test_public_source_resolving_workflow_rejects_no_source_asset_or_workspace(r
     def forbidden(*args, **kwargs):
         raise AssertionError('missing source must not start a worker')
     monkeypatch.setattr(internals, '_ensure_worker', forbidden)
-    result = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(workflow_id='blender_to_maya_full_build')))
+    result = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(workflow_id='blender_to_maya_full_build')))
     assert result['error_code'] == 'WORKFLOW_INPUT_INVALID', result
     assert runtime.pending == [] and runtime.calls == []
     assert not (runtime.root / 'projects').exists()
@@ -325,7 +369,7 @@ def test_ue_transport_error_survives_public_result_recovery_and_audit(runtime, m
     monkeypatch.setattr('cgi_pipeline.hosts.ue.foreground_client.execute_python', lambda *a, **k: {
         'status': 'ERROR', 'error_code': 'BRIDGE_FAILURE', 'error_type': 'ConnectionError',
         'error': 'fixture transport error'})
-    result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(api_id='ue.scene.selection.get',
+    result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(api_id='ue.scene.selection.get',
         execution_mode='foreground', foreground_port=59123, wait=wait)))
     assert done.wait(2)
     recovered = internals.get_task_result(result['task_id'])

@@ -18,10 +18,28 @@
     },
 
     "protected_roots": [
-        "X:/Project/",
+        "X:/",
+        "P:/",
+        "//fileserver.invalid/pipelineToolkit/",
+        "\\\\fileserver.invalid\\pipelineToolkit\\",
         "//server/",
         "\\\\server\\"
     ],
+
+    "maya_ocio_fallback": {
+        "source_configs": [
+            "//fileserver.invalid/film_asset/launcher/rez_library/plug-ins/ocio/aces_1.2/config.ocio"
+        ],
+        "settings": {
+            "cfp": "<MAYA_RESOURCES>/OCIO-configs/Maya2022-default/config.ocio",
+            "vtn": "ACES 1.0 SDR-video (sRGB)",
+            "vn": "ACES 1.0 SDR-video",
+            "dn": "sRGB",
+            "wsn": "ACEScg",
+            "otn": "ACES 1.0 SDR-video (sRGB)",
+            "potn": "ACES 1.0 SDR-video (sRGB)"
+        }
+    },
 
     "categories": {
         "chr": {

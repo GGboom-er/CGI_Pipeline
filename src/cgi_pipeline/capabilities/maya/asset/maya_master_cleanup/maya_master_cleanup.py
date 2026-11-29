@@ -3,7 +3,7 @@
 # 三层架构：
 #   Phase 1 — 管线级诊断：上下文锁定、层级校验、绑定偷渡防线
 #   Phase 2 — 管线级精准清理：未知节点(安全墙)、插件底噪、野生相机、K帧、UV修复
-#   Phase 3 — 原生引擎兜底：optionVar 注入 → cleanUpScene 1（逐类别分组）+ MLdeleteUnused
+#   Phase 3 — 原生引擎兜底：按 Maya 原生选项逐项清理，读取节点差集
 #
 # 双模式：
 #   mode="check"  只读扫描，输出结构化 JSON 诊断报告
@@ -11,14 +11,22 @@
 
 import maya.cmds as cmds
 import maya.mel as mel
-import maya.OpenMaya as om
 import os
 import sys
 import time
 import datetime
+import hashlib
+import json
+from pathlib import Path
+from uuid import uuid4
 from contextlib import contextmanager
 
+from cgi_pipeline.hosts.maya.mesh_uv import uv_count
 from cgi_pipeline.core.receipt import make_receipt, make_item, _ms_to_min
+from cgi_pipeline.core.scene_files import is_managed_path
+from cgi_pipeline.paths import REPOSITORY_ROOT
+
+from .native_cleanup import run_native_cleanup, selected_categories
 
 
 # ─── 常量 ───
@@ -39,29 +47,6 @@ SAFE_UNKNOWN_NAMES = [
     'NodeEditorSavedTabsInfo',   # 节点编辑器布局缓存（无 plugin 归属）
     'hyperShadePrimaryNodeEditor',  # Hypershade 编辑器缓存
 ]
-
-CLEANUP_OPTIONVARS = [
-    'cleanUpSceneUnusedSkinInfs',
-    'cleanUpSceneUnusedMaterials',
-    'cleanUpSceneUnusedCameras',
-    'cleanUpSceneUnusedBrushes',
-    'cleanUpSceneUnusedNurbsCurves',
-    'cleanUpSceneUnusedNurbsSurfaces',
-    'cleanUpSceneEmptyGroups',
-    'cleanUpSceneEmptySets',
-    'cleanUpSceneEmptyDisplayLayers',
-    'cleanUpSceneEmptyRenderLayers',
-    'cleanUpSceneUnusedLocators',
-    'cleanUpSceneUnusedConstraints',
-    'cleanUpSceneUnusedPairBlends',
-    'cleanUpSceneUnusedDeformers',
-    'cleanUpSceneUnusedExpressions',
-    'cleanUpSceneUnusedGroupIdNodes',
-    'cleanUpSceneUnusedAnimationCurves',
-    'cleanUpSceneUnusedSnapshotNodes',
-    'cleanUpSceneUnusedUnitConversionNodes'
-]
-
 
 @contextmanager
 def _undo_chunk(name):
@@ -175,13 +160,10 @@ def detect_uv_anomalies(geom_scope):
         if cmds.referenceQuery(mesh, isNodeReferenced=True):
             continue
         sets = cmds.polyUVSet(mesh, query=True, allUVSets=True) or []
-        if len(sets) <= 1 and sets and sets[0] == 'map1':
+        if sets == ['map1']:
+            # Master cleanup preserves the sole default set, including an empty one.
             continue
-        valid_sets = []
-        for s in sets:
-            cmds.polyUVSet(mesh, currentUVSet=True, uvSet=s)
-            if cmds.polyEvaluate(mesh, uv=True) > 0:
-                valid_sets.append(s)
+        valid_sets = [name for name in sets if uv_count(mesh, name) > 0]
         dead_sets = [s for s in sets if s not in valid_sets]
         rename_target = None
         if len(valid_sets) == 1 and valid_sets[0] != 'map1':
@@ -226,102 +208,100 @@ def _unlock_and_delete(nodes):
     return deleted
 
 
-def _parse_native_output(raw_lines):
-    """
-    解析 cleanUpScene / MLdeleteUnused 输出，按 'Removing xxx' 段落标题分组。
-
-    Returns:
-        {
-            'summary': {category: count},
-            'categories': {category: [node_name, ...]},
-            'deleted_count': int
-        }
-    """
-    import re
-    summary = {}
-    categories = {}
-    current_cat = None
-    total = 0
-
-    for line in raw_lines:
-        line = line.strip()
-        if not line or line.startswith('---'):
-            continue
-
-        # 段落标题: "Removing empty transforms"
-        m = re.match(r'Removing\s+(.+)', line)
-        if m:
-            current_cat = m.group(1).strip()
-            if current_cat not in categories:
-                categories[current_cat] = []
-            continue
-
-        # Summary: "Removed N xxx"
-        m = re.match(r'Removed\s+(\d+)\s+(.+)', line)
-        if m:
-            summary[m.group(2).strip()] = int(m.group(1))
-            continue
-
-        # Summary: "Cleaned out N datablocks"
-        m = re.match(r'Cleaned out\s+(\d+)\s+(.+)', line)
-        if m:
-            summary[m.group(2).strip()] = int(m.group(1))
-            continue
-
-        # delete 行
-        m = re.match(r'delete\s+"?([^";]+)"?\s*;?', line)
-        if m:
-            node = m.group(1).strip()
-            total += 1
-            if current_cat:
-                categories[current_cat].append(node)
-
-    return {
-        'summary': summary,
-        'categories': {k: v for k, v in categories.items() if v},
-        'deleted_count': total
-    }
-
-
-def _capture_native_cleanup():
-    """分别执行 cleanUpScene 3 和 MLdeleteUnused，独立捕获 + 独立计时。"""
-
-    def _run_with_capture(mel_cmd):
-        buf = []
-        def _on_output(msg, msg_type, data):
-            buf.append(msg)
-        cb_id = om.MCommandMessage.addCommandOutputCallback(_on_output)
-        t0 = time.time()
-        mel.eval(mel_cmd)
-        elapsed = round((time.time() - t0) * 1000, 2)
-        om.MMessage.removeCallback(cb_id)
-        return buf, elapsed
-
-    mel.eval('source "cleanUpScene.mel"')
-    for opt in CLEANUP_OPTIONVARS:
-        cmds.optionVar(intValue=(opt, 1))
-
-    # cleanUpScene 1 = 逐类别执行，每类输出 "Removing xxx" + delete 行，便于分组
-    cleanup_lines, cleanup_ms = _run_with_capture('cleanUpScene 1')
-    unused_lines, unused_ms = _run_with_capture('MLdeleteUnused()')
-
-    cr = _parse_native_output(cleanup_lines)
-    cr['elapsed_ms'] = cleanup_ms
-    ur = _parse_native_output(unused_lines)
-    ur['elapsed_ms'] = unused_ms
-    return cr, ur
-
 
 # ═══════════════════════════════════════
 # 核心入口
 # ═══════════════════════════════════════
+
+
+def _native_status(rows):
+    return "PARTIAL" if any(row["status"] == "partial" for row in rows) else "SUCCESS"
+
+
+def _native_items(rows):
+    items = []
+    for row in rows:
+        count = row["count"]
+        if row["status"] == "skipped":
+            detail = "已跳过"
+        elif row["status"] == "partial":
+            detail = f"部分完成，已清理 {count} {row['unit']}"
+        else:
+            detail = f"已清理 {count} {row['unit']}"
+        items.append(make_item(row["category"], detail))
+    return items
+
+
+def _workspace_input(scene, run_dir):
+    if not scene or not run_dir:
+        raise ValueError("绑定更新清理需要已保存的 CGI 工作候选和绑定工作区")
+    scene_path, work = Path(scene).resolve(), Path(run_dir).resolve()
+    if not scene_path.is_file() or not scene_path.is_relative_to(work) or not is_managed_path(work, REPOSITORY_ROOT):
+        raise ValueError("当前 Maya 文件必须位于本次 CGI 工作区内")
+    if cmds.file(query=True, modified=True):
+        raise ValueError("绑定更新清理前先保存工作候选")
+    info = work / ".info"
+    if info.is_symlink() or not info.resolve().is_relative_to(work):
+        raise ValueError("工作区 .info 发生重定向")
+    info.mkdir(exist_ok=True)
+    return scene_path, info
+
+
+def _execute_rig_update(payload, params, start_time):
+    """Native-only branch for comparison → cleanup → PPAS QC."""
+    profile = "rig_update"
+    mode = params.get("mode", "check")
+    empty_transforms = params.get("empty_transforms")
+    scene = cmds.file(query=True, sceneName=True) or ""
+    if mode == "check":
+        return make_receipt("maya.asset.maya_master_cleanup", "SUCCESS", start_time, input=params,
+            output={"profile": profile, "scene": scene,
+                    "selected_categories": selected_categories(profile, empty_transforms)},
+            summary_action="读取 Maya 原生清理选项")
+    if mode != "fix":
+        raise ValueError("Unknown cleanup mode")
+
+    path, info = _workspace_input(scene, payload.get("run_dir"))
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    expected_sha = params.get("expected_scene_sha256", "")
+    if expected_sha and digest != expected_sha.lower():
+        return make_receipt("maya.asset.maya_master_cleanup", "BLOCKED", start_time,
+            input=params, error="当前场景与已核清理范围的文件摘要不同",
+            output={"profile": profile, "scene": scene, "input_scene_sha256": digest})
+    unknown = detect_unknown_nodes()
+    if unknown["unsafe_plugins"] or unknown["unsafe_nodes"]:
+        return make_receipt("maya.asset.maya_master_cleanup", "AUDIT_FAILED", start_time,
+            input=params, error="场景包含无法安全识别的未知依赖",
+            output={"profile": profile, "scene": scene, "unknown": unknown})
+
+    with _undo_chunk("maya_master_cleanup_rig_update"):
+        rows, inventory = run_native_cleanup(profile, empty_transforms)
+    inventory_path = info / f"maya_master_cleanup_{uuid4().hex[:12]}.json"
+    with inventory_path.open("x", encoding="utf-8") as stream:
+        json.dump({"input_scene": str(path), "input_scene_sha256": digest, "profile": profile,
+                   "rows": rows, "full_inventory": inventory}, stream, indent=2, ensure_ascii=False)
+
+    status = _native_status(rows)
+    report = {"status": status, "profile": profile, "scene_info": {
+        "source_name": path.name, "source_path": str(path)}, "native_categories": rows,
+        "execution_time_ms": round((time.time() - start_time) * 1000, 2)}
+    return make_receipt("maya.asset.maya_master_cleanup", status, start_time, input=params,
+        error="部分原生清理项报错，见逐项回执" if status == "PARTIAL" else "",
+        summary_action="运行 Maya 原生场景清理", summary_count=len(rows), summary_label="类别",
+        items=_native_items(rows), report_content=_generate_report_md(report),
+        output={"report": report, "inventory_path": str(inventory_path), "input_scene_sha256": digest})
+
 
 def execute(payload: dict) -> dict:
     start_time = time.time()
 
     params = payload.get('parameters', payload) if 'parameters' in payload else payload
     mode = params.get('mode', 'check')
-    if params.get('profile', 'master') == 'proxy_authoring':
+    profile = params.get('profile', 'master')
+    if profile == 'rig_update':
+        return _execute_rig_update(payload, params, start_time)
+    if profile == 'proxy_authoring':
         # Runtime Proxy does not deliver ng authoring layers. This narrow profile
         # skips Master-only diagnostics and general scene cleanup.
         nodes = []
@@ -504,44 +484,40 @@ def execute(payload: dict) -> dict:
                 rp.append(p)
             return dn, rp
         (deleted_names, removed_plugins), ms = _timed_step(_do_unknown)
-        if deleted_names or removed_plugins:
-            report['steps'].append({
-                'name': '未知节点与插件注册表清理',
-                'count': len(deleted_names) + len(removed_plugins),
-                'deleted_nodes': _truncate(deleted_names),
-                'removed_plugins': removed_plugins,
-                'elapsed_ms': ms
-            })
+        report['steps'].append({
+            'name': '未知节点与插件注册表清理',
+            'count': len(deleted_names) + len(removed_plugins),
+            'deleted_nodes': _truncate(deleted_names),
+            'removed_plugins': removed_plugins,
+            'elapsed_ms': ms
+        })
 
         # 2-2. 插件底噪
         deleted_names, ms = _timed_step(lambda: _unlock_and_delete(residues))
-        if deleted_names:
-            report['steps'].append({
-                'name': '插件底噪残留',
-                'count': len(deleted_names),
-                'items': _truncate(deleted_names),
-                'elapsed_ms': ms
-            })
+        report['steps'].append({
+            'name': '插件底噪残留',
+            'count': len(deleted_names),
+            'items': _truncate(deleted_names),
+            'elapsed_ms': ms
+        })
 
         # 2-3. 野生相机
         deleted_names, ms = _timed_step(lambda: _unlock_and_delete(wild_cams))
-        if deleted_names:
-            report['steps'].append({
-                'name': '野生摄像机',
-                'count': len(deleted_names),
-                'items': _truncate(deleted_names),
-                'elapsed_ms': ms
-            })
+        report['steps'].append({
+            'name': '野生摄像机',
+            'count': len(deleted_names),
+            'items': _truncate(deleted_names),
+            'elapsed_ms': ms
+        })
 
         # 2-4. K 帧
         deleted_names, ms = _timed_step(lambda: _unlock_and_delete(timeline_anims))
-        if deleted_names:
-            report['steps'].append({
-                'name': '时间轴测试K帧',
-                'count': len(deleted_names),
-                'items': _truncate(deleted_names),
-                'elapsed_ms': ms
-            })
+        report['steps'].append({
+            'name': '时间轴测试K帧',
+            'count': len(deleted_names),
+            'items': _truncate(deleted_names),
+            'elapsed_ms': ms
+        })
 
         # 2-5. UV Set 修复
         def _do_uv():
@@ -555,44 +531,42 @@ def execute(payload: dict) -> dict:
                 fixed.append(_short(mesh))
             return fixed
         uv_fixed, ms = _timed_step(_do_uv)
-        if uv_fixed:
-            report['steps'].append({
-                'name': 'UV Set拓扑修复',
-                'count': len(uv_fixed),
-                'items': _truncate(uv_fixed),
-                'elapsed_ms': ms
-            })
+        report['steps'].append({
+            'name': 'UV Set拓扑修复',
+            'count': len(uv_fixed),
+            'items': _truncate(uv_fixed),
+            'elapsed_ms': ms
+        })
 
         # ═══════════════════════════════════════
         # Phase 3: 原生引擎兜底（内部各自计时）
         # ═══════════════════════════════════════
 
-        cleanup_result, unused_result = _capture_native_cleanup()
-
-        # cleanUpScene — 按类别拆分
-        cleanup_active = {k: v for k, v in cleanup_result['summary'].items() if v > 0}
-        if cleanup_active or cleanup_result['deleted_count'] > 0:
-            report['steps'].append({
-                'name': 'cleanUpScene 优化',
-                'summary': cleanup_active,
-                'categories': {k: _truncate(v) for k, v in cleanup_result['categories'].items()},
-                'deleted_count': cleanup_result['deleted_count'],
-                'elapsed_ms': cleanup_result['elapsed_ms']
-            })
-
-        # MLdeleteUnused
-        if unused_result['deleted_count'] > 0:
-            report['steps'].append({
-                'name': 'MLdeleteUnused 深度材质清理',
-                'deleted_count': unused_result['deleted_count'],
-                'categories': {k: _truncate(v) for k, v in unused_result['categories'].items()},
-                'elapsed_ms': unused_result['elapsed_ms']
-            })
+        native_rows, _ = run_native_cleanup(profile, params.get('empty_transforms'))
+        report["native_categories"] = native_rows
+        by_category = {row["category"]: row for row in native_rows}
+        legacy_extra = by_category.pop("extra_unused_rendering_nodes")
+        report['steps'].append({
+            'name': 'cleanUpScene 优化',
+            'summary': {key: row["count"] for key, row in by_category.items() if row["count"] is not None},
+            'categories': {key: row["first_20_names"] for key, row in by_category.items() if row["first_20_names"]},
+            'deleted_count': sum(row['count'] or 0 for row in by_category.values() if row["unit"] == "nodes"),
+            'elapsed_ms': sum(row['elapsed_ms'] for row in by_category.values()),
+            'source': 'maya_native',
+        })
+        report['steps'].append({
+            'name': 'MLdeleteUnused 深度材质清理',
+            'deleted_count': legacy_extra['count'],
+            'categories': {'unused_rendering_nodes': legacy_extra['first_20_names']},
+            'elapsed_ms': legacy_extra['elapsed_ms'],
+            'source': 'maya_native',
+        })
 
     # ── 输出 ──
 
     total_ms = round((time.time() - start_time) * 1000, 2)
-    report['message'] = "Fix 模式已执行完毕！"
+    report["status"] = _native_status(native_rows)
+    report['message'] = "Fix 模式已执行完毕" if report["status"] == "SUCCESS" else "部分原生清理项报错"
     report['execution_time_ms'] = total_ms
     report['execution_time_min'] = round(total_ms / 60000, 2)
 
@@ -606,6 +580,8 @@ def execute(payload: dict) -> dict:
     # Receipt 适配：将 steps[] 映射为 items[]
     fix_items = []
     for step in report.get('steps', []):
+        if step.get('source') == 'maya_native':
+            continue
         count = step.get('count', step.get('deleted_count', 0))
         detail = f'清理 {count} 个' if count else '已执行'
         fix_items.append(make_item(
@@ -614,16 +590,18 @@ def execute(payload: dict) -> dict:
             elapsed_min=_ms_to_min(step.get('elapsed_ms', 0)),
         ))
 
+    fix_items.extend(_native_items(native_rows))
     total_cleaned = sum(
         s.get('count', s.get('deleted_count', 0)) for s in report.get('steps', [])
     )
 
     receipt = make_receipt(
         api_id='maya_master_cleanup',
-        status='SUCCESS',
+        status=report["status"],
         start_time=start_time,
+        error="部分原生清理项报错，见逐项回执" if report["status"] == "PARTIAL" else "",
         summary_input=scene_name,
-        summary_action=f'场景清理 (fix)',
+        summary_action='场景清理 (fix)',
         summary_count=total_cleaned,
         summary_label='清理项',
         items=fix_items,
@@ -682,7 +660,7 @@ def _generate_report_md(report):
         L.append("")
 
     # 清理步骤
-    steps = report.get('steps', [])
+    steps = [step for step in report.get('steps', []) if step.get('source') != 'maya_native']
     if steps:
         L.append("## 清理详情")
         L.append("")
@@ -702,9 +680,8 @@ def _generate_report_md(report):
             # Pipeline step: items 列表 / deleted_nodes（Phase 2）
             count = step.get('count', 0)
             items = step.get('items') or step.get('deleted_nodes') or []
-            if count:
-                L.append(f"**共清理 {count} 个**")
-                L.append("")
+            L.append(f"**共清理 {count} 个**")
+            L.append("")
             if items:
                 for item in items[:20]:
                     L.append(f"- `{item}`")
@@ -744,8 +721,26 @@ def _generate_report_md(report):
             if dc and not count:
                 L.append(f"**本步骤共清理 {dc} 个节点**")
                 L.append("")
-    else:
+    elif not report.get("native_categories"):
         L.append("## ✅ 场景已处于纯净状态，无需清理")
+        L.append("")
+
+    native = report.get("native_categories", [])
+    if native:
+        units = {"nodes": "节点", "influences": "蒙皮影响", "datablocks": "数据块"}
+        L.extend(["## Maya 原生逐项清理", ""])
+        for row in native:
+            if row["status"] == "skipped":
+                L.append(f"- {row['category']}，已跳过")
+                continue
+            label = units[row["unit"]]
+            L.append(f"- {row['category']}，清理 {row['count']} 个{label}")
+            for name in row["first_20_names"]:
+                L.append(f"  - `{name}`")
+            if row["more_names"]:
+                L.append(f"  - 另有 {row['more_names']} 个名称")
+            for err in row["errors"]:
+                L.append(f"  - 原生命令报错 {err}")
         L.append("")
 
     L.append("---")

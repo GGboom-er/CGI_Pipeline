@@ -1,0 +1,38 @@
+api_id: pipeline.rig.proxy_cache
+version: 1.0.2
+executor: pipeline
+capability: rigging.proxy
+operation: cache_management
+stages: [pipeline]
+targets: [metadata, report]
+access: write
+effects:
+  file_read: Read cache payloads, build provenance, retained scene/recipe references and index.
+  file_write: Migrate legacy caches byte-for-byte into _cache/geometry; write readable index and operation receipt; explicit cleanup removes only verified unreferenced regenerable payloads after matching preview digest.
+execution_modes: [background]
+surfaces: [service]
+modes: [apply]
+inputs:
+  character: {type: string, required: true, description: Canonical ASCII character under the current business project proxyRig directory.}
+  action: {type: string, default: inspect, choices: [inspect, migrate, cleanup, report], description: Inspect returns current reference-based cleanup candidates and digest; migrate retains full keys and payload bytes; cleanup requires the unchanged preview digest; report refreshes the existing HTML from saved delivery evidence.}
+  delivery_state_path: {type: string, default: '', description: Exact managed completed delivery state; required by report; original HTML and sidecar are backed up in the task workspace.}
+  build_path: {type: string, default: '', description: Optional exact managed build to register verified source maps and version references; does not open Maya.}
+  recipe_path: {type: string, default: '', description: Optional retained recipe reference associated with this build.}
+  cleanup_digest: {type: string, default: '', description: Digest returned by the inspected current file and reference set; required for cleanup.}
+preconditions: [Bound task workspace; no concurrent cache writer; source provenance must match the build.]
+idempotent: false
+outputs:
+  entries: Readable source parts, source Master, before/after faces, bytes, known timestamps and retention reason; unknown history stays unknown.
+  cleanup_digest: Preview digest of exact files and current retention decisions.
+  operation_receipt: Reversible migration mapping or explicit cleanup record.
+statuses: [SUCCESS, BLOCKED, ERROR]
+errors: {PROXY_CACHE_INVALID: 'Invalid input, changed preview, active writer or conflicting migration target.'}
+recovery: [Inspect the returned receipt; never overwrite conflicting targets or delete unknown provenance.]
+help:
+  summary: Inspect, migrate and safely clean a character's reusable static reduction caches without launching Maya.
+  usage: 'execute_api(pipeline.rig.proxy_cache, project=ysj, params={character,action:inspect})'
+  safety: Full content keys remain unchanged; cache holds no binding data; retained versions and recipes protect their entries.
+tests: {contract: tests/test_proxy_cache_management.py}
+handler: cgi_pipeline.capabilities.pipeline.proxy_cache.handler:execute
+implementation: {status: implemented}
+verification: {level: contract_tested, evidence: [tests/test_proxy_cache_management.py]}

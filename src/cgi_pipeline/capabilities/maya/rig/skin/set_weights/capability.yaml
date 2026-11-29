@@ -1,29 +1,95 @@
 api_id: maya.rig.skin.set_weights
-version: 1.0.0
+version: 1.3.0
 executor: maya
 capability: rigging.skin
 operation: set_weights
-stages: [rigging]
-targets: [skin_weights, mesh]
+stages:
+- rigging
+targets:
+- skin_weights
+- mesh
 access: write
 effects:
-  scene_write: Replaces complete normalized weight rows on bounded vertices.
-execution_modes: [local, foreground, background]
-surfaces: [maya, service]
-modes: [apply]
+  scene_write: Writes complete arrays through MFnSkinCluster and the shared MPxCommand;
+    verifies full requested arrays and preserves native undo/redo.
+  file_read: Reads managed NPZ when data_path is specified.
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+modes:
+- apply
 inputs:
-  mesh: {type: string, required: true, description: Mesh transform or non-intermediate mesh shape.}
-  vertices: {type: array, required: true, description: "Rows shaped as vertex plus influence-to-weight mapping, compatible with query_weights rows when minimum_weight is 0."}
-  skin_cluster: {type: string, default: '', description: Optional explicit skinCluster when history is not unique.}
-  normalization_tolerance: {type: number, default: 0.0001, description: Readback tolerance greater than 0 and at most 0.1.}
-preconditions: [Each row is a complete normalized replacement and uses existing influences., Vertex rows are unique and bounded to 4096.]
+  mesh:
+    type: string
+    required: true
+  vertices:
+    type: array
+    default: []
+    description: 'Complete sparse replacement rows: {vertex, weights}.'
+  weight_data:
+    type: object
+    default: {}
+    description: 'Dense arrays: vertex_indices, influences, weights, optional blend_weights.'
+  data_path:
+    type: string
+    default: ''
+    description: Managed NPZ input with the same dense-array keys, allow_pickle=False.
+  blend_weights:
+    type: array
+    description: Optional DQ blend weights for row input.
+  skin_cluster:
+    type: string
+    default: ''
+  normalization_tolerance:
+    type: number
+    default: 0.0001
+    description: Finite normalized-row and readback tolerance in (0, 0.1].
+preconditions:
+- Exactly one of vertices, weight_data or data_path.
+- Unique valid components, existing influences, finite complete normalized rows. No
+  4096/65536 object-size caps.
+- Native undo enabled; attempts to change locked influence weights are rejected.
 idempotent: true
-outputs: {shape: Resolved mesh shape., skin_cluster: Used skinCluster., influences: Ordered cluster influences., rows: Verified sparse readback rows., count: Changed vertex count.}
-statuses: [SUCCESS, ERROR]
-errors: {MAYA_SKIN_OPERATION_FAILED: "Weight input, native write, or readback verification failed."}
-recovery: ["Call maya.rig.skin.query_weights with minimum_weight 0, edit its rows, and submit the complete normalized rows."]
-help: {summary: Replace and verify bounded complete Maya skin-weight rows using query-compatible data., usage: "execute_api(maya.rig.skin.set_weights, params={mesh, vertices})", scenario: Edit query_weights rows captured with minimum_weight 0., safety: Failed native readback rolls back the API undo chunk.}
-tests: {contract: tests/test_maya_p1_apis.py, smoke: Foreground disposable-mesh weight write followed by query_weights.}
-implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_maya_p1_apis.py]}
+outputs:
+  shape: Resolved mesh shape.
+  skin_cluster: Used skinCluster.
+  influences: Ordered cluster influences.
+  rows: 'Optional for row input only: verified complete replacement rows.'
+  count: Changed vertex count.
+  backend: MFnSkinCluster.setWeights.
+  verification: Full array readback max_weight_error and max_blend_error.
+statuses:
+- SUCCESS
+- ERROR
+errors:
+  MAYA_SKIN_OPERATION_FAILED: Weight input, native write, or readback verification
+    failed.
+recovery:
+- Call maya.rig.skin.query_weights with minimum_weight 0, edit its rows, and submit
+  the complete normalized rows.
+help:
+  summary: Replace complete skin and optional DQ blend weights using native arrays,
+    verified readback and native undo/redo.
+  usage: Use api_help.scoped_calls for the tool, branch and required bindings.
+  safety: Failed readback rolls back the owned native command; no per-vertex skinPercent
+    loop.
+  scenario: Full-model rig authoring and lossless array round trips through registered
+    capabilities.
+tests:
+  contract: tests/test_maya_p1_apis.py
+  smoke: Foreground disposable-mesh weight write followed by query_weights.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_skin_cluster_tools.py
+  - tests/test_maya_p1_apis.py
+  - tests/test_maya_skin_copy_weights.py
+  scope: SkinClusterTools consolidation; real Maya acceptance is recorded separately
+    after testing.
 handler: cgi_pipeline.capabilities.maya.rig.skin.core:set_weights

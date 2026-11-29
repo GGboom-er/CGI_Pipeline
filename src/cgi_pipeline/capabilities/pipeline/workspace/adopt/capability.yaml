@@ -30,7 +30,7 @@ errors: {WORKSPACE_ADOPTION_CONFLICT: Existing metadata or ownership conflicts w
 recovery: [Use get_task_result with the original control operation ID; never replay an unknown commit.]
 help:
   summary: Adopt a sealed idle legacy workspace under an independently bound maintenance task.
-  usage: execute_api(pipeline.workspace.adopt, params={target_project,business_task_id,manifest_relpath,manifest_sha256,activity_relpath,activity_sha256})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Preserve original work and temp files while establishing missing native workspace identity.
   safety: No DCC operation, service restart, broker consumption or caller-provided target path.
 tests: {contract: tests/test_workspace_adoption.py}

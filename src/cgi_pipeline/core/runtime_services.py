@@ -21,8 +21,13 @@ from cgi_pipeline.paths import REPOSITORY_ROOT, SOURCE_ROOT
 
 class RuntimeService:
     def __init__(self, pool=None, *, spawn=None, kill_tree=None, process_factory=None,
-                 redis_start=None, queue_probe=None, timeout_sec=30, poll_interval=0.1):
+                 redis_start=None, queue_probe=None, timeout_sec=30, poll_interval=0.1, reaper=None):
         self.pool = pool or RuntimePool()
+        # The idle reaper sweeps the canonical pool only; other roots are test or tool pools.
+        if reaper is None:
+            from cgi_pipeline.core.runtime_reaper import ensure_running
+            reaper = ensure_running if not self.pool.namespace else (lambda: False)
+        self.reaper = reaper
         self.spawn = spawn or services._spawn_shared_process
         self.kill_tree = kill_tree or services._kill_process_tree
         self.process_factory = process_factory or psutil.Process
@@ -191,7 +196,11 @@ class RuntimeService:
             if any(identity.get(k) != lease[k] for k in ('runtime_id', 'generation', 'root')):
                 raise RuntimePoolError('RUNTIME_START_UNCONFIRMED', 'Spawned worker ownership cannot be verified.')
             _write_json(Path(lease['root']) / 'owner.json', identity)
-            return self._confirm_queue(lease, identity)
+            confirmed = self._confirm_queue(lease, identity)
+            if lease.get('lifecycle', 'resident') == 'resident':
+                # Workflow lanes close themselves; resident ones need idle cleanup.
+                self.reaper()
+            return confirmed
         except Exception as exc:
             # A failure after launch must not free a resource whose death is unknown.
             if isinstance(exc, RuntimePoolError) and exc.code == 'RUNTIME_IDENTITY_UNKNOWN':

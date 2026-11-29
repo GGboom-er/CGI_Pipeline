@@ -31,6 +31,8 @@ def _cmds(context: ApiContext):
 
 
 def _long(cmds, node: str) -> str:
+    if not isinstance(node, str) or not node or any(c in node for c in '*?[]'):
+        raise ValueError('Use one exact nonempty joint path')
     matches = cmds.ls(node, long=True) or []
     if not matches:
         raise ValueError(f"Node does not exist: {node}")
@@ -222,6 +224,8 @@ def _create_joint(cmds, item: dict[str, Any]) -> dict[str, Any]:
     name = str(item.get("name") or "")
     if not name or "|" in name:
         raise ValueError("create name must be a non-empty joint leaf name")
+    if cmds.ls(name, long=True):
+        raise ValueError(f"Requested joint name already exists: {name}")
     kwargs = {"name": name}
     if item.get("parent"):
         kwargs["parent"] = _long(cmds, item["parent"])
@@ -316,7 +320,6 @@ def manage_joints(params: dict, context: ApiContext) -> dict:
     started = time.perf_counter()
     api_id, version = _identity(context, "maya.rig.joints.manage")
     cmds = None
-    chunk_open = False
     try:
         cmds = _cmds(context)
         maximum = _validate_limit(
@@ -327,35 +330,27 @@ def manage_joints(params: dict, context: ApiContext) -> dict:
             raise ValueError("items must contain at least one joint action")
         if len(items) > maximum:
             raise ValueError(f"items exceeds max_items ({len(items)} > {maximum})")
-        cmds.undoInfo(openChunk=True, chunkName="maya.rig.joints.manage")
-        chunk_open = True
-        rows = []
         actions = {"create": _create_joint, "set_orient": _set_orient,
                    "set_limit": _set_limit, "mirror": _mirror}
-        for index, item in enumerate(items):
-            if not isinstance(item, dict):
-                raise ValueError(f"items[{index}] must be an object")
-            action = item.get("action")
-            if action not in actions:
-                raise ValueError(f"Unsupported joint action: {action}")
-            rows.append(actions[action](cmds, item))
-        cmds.undoInfo(closeChunk=True)
-        chunk_open = False
+        def apply():
+            rows = []
+            for index, item in enumerate(items):
+                if not isinstance(item, dict):
+                    raise ValueError(f"items[{index}] must be an object")
+                action = item.get("action")
+                if action not in actions:
+                    raise ValueError(f"Unsupported joint action: {action}")
+                rows.append(actions[action](cmds, item))
+            return rows
+        from ..scene_transaction import mutate
+        rows = mutate(cmds, 'cgi_joints_manage', apply)
         return make_api_receipt(
             api_id, version, "SUCCESS", started, input_data=dict(params),
             output={"items": rows, "count": len(rows)},
         )
     except Exception as exc:
-        rollback_error = ""
-        if cmds is not None and chunk_open:
-            try:
-                cmds.undoInfo(closeChunk=True)
-                chunk_open = False
-                cmds.undo()
-            except Exception as rollback_exc:
-                rollback_error = f"; rollback failed: {rollback_exc}"
         return make_api_receipt(
             api_id, version, "ERROR", started, input_data=dict(params),
-            error_code="MAYA_RIG_JOINT_MANAGE_FAILED", error=f"{exc}{rollback_error}",
+            error_code="MAYA_RIG_JOINT_MANAGE_FAILED", error=str(exc),
             recovery_hint="Use long joint paths, valid action fields, and a safe mirror search/replace pair.",
         )

@@ -1,5 +1,5 @@
 api_id: ue.editor.python.execute
-version: 1.0.1
+version: 1.2.0
 executor: ue
 capability: editor.automation
 operation: execute
@@ -14,6 +14,7 @@ effects:
     code.
 execution_modes:
 - background
+- foreground
 surfaces:
 - service
 modes:
@@ -21,8 +22,12 @@ modes:
 inputs:
   port:
     type: integer
-    required: true
-    description: UE port returned by pipeline.session.discover.
+    default: 0
+    description: Existing UE bridge port. Zero selects the workspace-owned editor.
+  uproject:
+    type: string
+    default: ''
+    description: Writable working project to start automatically when no port is supplied.
   code:
     type: string
     required: true
@@ -36,8 +41,8 @@ inputs:
     default: 120
     description: WebSocket execution timeout in seconds.
 preconditions:
-- The target UE Editor is open with the canonical UE_MCP_Bridge plugin enabled.
-- port was returned by pipeline.session.discover for that editor.
+- The target project has a compatible UE_MCP_Bridge. Supply uproject to launch or reuse the workspace editor, or an existing port.
+- An explicit port selects an existing editor.
 idempotent: false
 outputs:
   result: JSON result assigned or emitted by the UE bridge.
@@ -60,7 +65,7 @@ recovery:
 - Inspect output.traceback for UE Python failures.
 help:
   summary: Execute editor-only Python in one selected Unreal Editor through UE_MCP_Bridge.
-  usage: execute_api(ue.editor.python.execute, params={port, code})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Use for a small UE editor operation not already provided as a named native bridge method.
   safety: Can mutate the selected editor. Prefer ue.editor.action.invoke for known native actions.
 tests:

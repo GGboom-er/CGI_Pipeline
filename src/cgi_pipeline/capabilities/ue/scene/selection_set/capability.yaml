@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: Invalid actor or editor context.}
 recovery: [Use object paths for ambiguous actors.]
-help: {summary: Replace selected UE actors., usage: "execute_api(ue.scene.selection.set, params={actors})", scenario: Establish a deterministic actor selection., safety: Undoable editor state write.}
+help: {summary: Replace selected UE actors., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Establish a deterministic actor selection., safety: Undoable editor state write.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor selection set.}
 handler: cgi_pipeline.capabilities.ue.scene_core:set_selection
 implementation: {status: implemented}

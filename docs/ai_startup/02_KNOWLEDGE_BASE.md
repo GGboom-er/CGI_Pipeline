@@ -5,10 +5,10 @@
 ## 已确认事实
 
 - Notes 受管 Python 3.11 是唯一服务运行环境：`Y:/GGbommer/scripts/.conda_envs/brain`。
-- 生产 MCP surface 只有 `list_apis`、`api_help`、`execute_api`、`list_workflows`、`pipeline_execute_workflow`。
+- 生产 MCP surface 共 7 个工具：`list_apis`、`api_help`、`execute_api`、`execute_batch`、`get_task_result`、`list_workflows`、`pipeline_execute_workflow`（以 `server/public_surface.py` 为准）。
 - `capability.yaml` 是机器真相源；`data/capabilities.json` 是受漂移检查的派生目录；Notes API catalog 是人读派生视图。
 - Maya 只通过 `.mod` 加载宿主安全的 `cgi_pipeline.api/tools`，不会导入 Celery、Redis 或 FastMCP。
-- Redis 只承载 broker/进度；所有任务进入 `cgi_queue`，唯一 Worker 使用 solo 并发 1。
+- Redis 只承载 broker/进度；绑定工作区的调用按 `(project, workspace_id)` 进独立 `cgi_slot_N` 通道，各自 solo Worker，默认最多 3 个工作区并行、同工作区串行；未绑定的只读/UE 调用仍走 legacy `cgi_queue`（见 01_PROJECT_FOUNDATION 与 README）。
 - Maya、Blender、UE 的 DCC 类型只影响 adapter 和 warm pool，不创建独立队列或 Python 环境。
 - 前台调用必须显式端口；Maya 推荐 `cmds.commandPort(name=":7009", sourceType="python", echoOutput=True)`。
 - Workflow 段间只消费上一步 receipt 的 `output`，不读取 Markdown 作为机器数据。

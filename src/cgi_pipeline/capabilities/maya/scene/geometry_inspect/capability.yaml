@@ -1,0 +1,98 @@
+api_id: maya.scene.geometry.inspect
+version: 1.2.4
+executor: maya
+capability: scene.geometry
+operation: inspect
+stages:
+- modeling
+- rigging
+- animation
+targets:
+- geometry
+- mesh
+- shape
+access: read
+effects:
+  scene_read: Read full evaluated geometry arrays without point count truncation.
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+modes:
+- inspect
+inputs:
+  node:
+    type: string
+    required: true
+  space:
+    type: string
+    default: world
+    choices:
+    - world
+    - object
+  topology:
+    type: boolean
+    default: false
+  boundary_edges:
+    type: boolean
+    default: false
+  output_path:
+    type: string
+    default: ''
+preconditions:
+- Exact unambiguous geometry identity; data uses native centimeter coordinates.
+- Array files stay under managed projects/runs, allow_pickle=False, no overwriting
+  output artifacts.
+idempotent: true
+outputs:
+  shape: Exact evaluated shape path.
+  kind: Native geometry type.
+  space: Requested point coordinate space.
+  coordinate_unit: centimeter; rational w is dimensionless.
+  data: Complete point/topology/CV/knot arrays when no output_path is supplied; excludes
+    materials, UVs and construction history.
+  data_path: Exclusive managed NPZ array artifact when output_path is supplied.
+  truncated: Always false on success.
+  vertex_count: Mesh-only full vertex count.
+  polygon_count: Mesh-only full polygon count.
+  degree: Curve-only degree.
+  cv_count: Curve-only CV count.
+  form: Curve-only native form enum; readable form name is also in array data.
+  arc_length: Curve-only native object-space arc length.
+  arc_length_space: Curve-only object.
+  degree_u: Surface-only U degree.
+  degree_v: Surface-only V degree.
+  cv_count_u: Surface-only U CV count.
+  cv_count_v: Surface-only V CV count.
+statuses:
+- SUCCESS
+- ERROR
+errors:
+  MAYA_BATCH_OPERATION_FAILED: Geometry input, native operation, or IO failed.
+recovery:
+- Inspect exact identity, topology, knots and explicit managed array path; do not
+  replay unknown writes.
+help:
+  summary: Read complete mesh points/topology or NURBS CVs/knots to arrays or managed
+    NPZ.
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  safety: Writes use an undoable native command; inspection does not mutate scene.
+  scenario: Full-model rig authoring and lossless array round trips through registered
+    capabilities.
+tests:
+  contract: tests/test_binding_api_repair.py
+  smoke: PL342 isolated Maya2025.3 full-model public API validation.
+implementation:
+  status: implemented
+verification:
+  level: live_tested
+  evidence:
+  - tests/test_binding_api_repair.py
+  - docs/maya_binding_api.md
+  - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
+  scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits
+    and exact cases are in the audit report.
+handler: cgi_pipeline.capabilities.maya.scene_geometry_ops:inspect

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+import re
 import time
 from typing import Any, Callable
 
 from cgi_pipeline.contracts import ApiContext, make_api_receipt
+from cgi_pipeline.capabilities.maya.scene_transaction import mutate
 
 
 def cmds_from(context: ApiContext):
@@ -74,14 +76,28 @@ def mesh(cmds, node: str) -> tuple[str, str]:
 def plug_path(cmds, plug: str) -> str:
     if not isinstance(plug, str) or "." not in plug:
         raise ValueError(f"Attribute must use node.attribute syntax: {plug}")
-    node, attribute = plug.rsplit(".", 1)
-    if not attribute or any(token in attribute for token in "*?[]"):
+    node, attribute = plug.split(".", 1)
+    if not re.fullmatch(r'[A-Za-z_]\w*(?:\[\d+\])?(?:\.[A-Za-z_]\w*(?:\[\d+\])?)*', attribute):
         raise ValueError(f"Attribute name must be exact: {plug}")
     resolved_node = long_path(cmds, node)
     requested = f"{resolved_node}.{attribute}"
     if not cmds.objExists(requested):
         raise ValueError(f"Attribute does not exist: {requested}")
-    long_name = cmds.attributeQuery(attribute, node=resolved_node, longName=True)
+    # attributeQuery cannot resolve all aliased/multi Maya plugs (including
+    # blendShape weights). Resolve these through the native plug object.
+    long_name = None
+    if '[' not in attribute and '.' not in attribute:
+        try:
+            long_name = cmds.attributeQuery(attribute, node=resolved_node, longName=True)
+        except RuntimeError:
+            pass
+    if not long_name:
+        import maya.api.OpenMaya as om
+        selection = om.MSelectionList()
+        selection.add(requested)
+        long_name = selection.getPlug(0).partialName(
+            includeNodeName=False, useLongNames=True, useFullAttributePath=True,
+            includeNonMandatoryIndices=True, includeInstancedIndices=True)
     if not isinstance(long_name, str) or not long_name:
         raise RuntimeError(f"Could not resolve the long attribute name: {requested}")
     return f"{resolved_node}.{long_name}"
@@ -129,21 +145,7 @@ def leaf_name(value: Any, name: str) -> str:
 
 def undo_mutation(cmds, chunk_name: str, operation: Callable[[], Any],
                   verify: Callable[[Any], None] | None = None):
-    opened = False
-    try:
-        cmds.undoInfo(openChunk=True, chunkName=chunk_name)
-        opened = True
-        result = operation()
-        if verify is not None:
-            verify(result)
-        cmds.undoInfo(closeChunk=True)
-        opened = False
-        return result
-    except Exception:
-        if opened:
-            cmds.undoInfo(closeChunk=True)
-            cmds.undo()
-        raise
+    return mutate(cmds, chunk_name, operation, verify)
 
 
 def assert_close(expected: float, actual: Any, label: str, tolerance: float = 1e-7) -> float:

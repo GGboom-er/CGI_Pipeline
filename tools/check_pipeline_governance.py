@@ -48,7 +48,7 @@ def main():
     """Keep command execution out of imports so checks have testable owners."""
     import subprocess
     from cgi_pipeline.server.public_surface import (
-        BASELINE_TOOLS, EXPOSED_TOOLS, PUBLIC_TOOL_ROLES, PUBLIC_TOOL_ROUTES,
+        EXPOSED_TOOLS, PUBLIC_TOOL_ROLES, PUBLIC_TOOL_ROUTES,
     )
     issues, warns = [], []
     apis = list_capabilities()
@@ -74,9 +74,8 @@ def main():
     )
     if catalog_check.returncode:
         issues.append('派生 catalog 已漂移；运行 tools/build_catalogs.py 重新生成')
-    missing = BASELINE_TOOLS - EXPOSED_TOOLS
-    if missing:
-        issues.append(f'MCP 缺少兼容基线入口: {sorted(missing)}')
+    if EXPOSED_TOOLS.intersection({'execute_api', 'execute_batch', 'pipeline_execute_workflow'}):
+        issues.append('Removed generic execution tools are registered')
     if set(PUBLIC_TOOL_ROUTES) != set(EXPOSED_TOOLS):
         issues.append('MCP public route registry 与暴露白名单不一致')
     if set(PUBLIC_TOOL_ROLES) != set(EXPOSED_TOOLS):

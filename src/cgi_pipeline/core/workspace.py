@@ -11,6 +11,8 @@ from pathlib import Path
 from filelock import FileLock
 
 from cgi_pipeline.contracts import ApiContractError
+from cgi_pipeline.core import workspace_storage
+from cgi_pipeline.core.workspace_storage import validate_namespace
 from cgi_pipeline.core import run_archive
 
 
@@ -25,15 +27,27 @@ def workspace_project(payload: dict) -> str:
     value = payload.get('workspace_project')
     if value is None:
         value = payload.get('project') or 'default'
-    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}', value):
-        raise WorkspaceError('WORKSPACE_PROJECT_INVALID', 'Invalid workspace project storage namespace.')
-    return value
+    try:
+        namespace = validate_namespace(value)
+        if namespace.casefold() == workspace_storage.RIG_UPDATE_NAMESPACE:
+            return workspace_storage.RIG_UPDATE_NAMESPACE
+        return namespace
+    except ValueError as exc:
+        raise WorkspaceError('WORKSPACE_PROJECT_INVALID', str(exc)) from exc
 
 
 def _read(path: Path) -> dict:
-    if path.is_symlink():
-        raise WorkspaceError('WORKSPACE_PATH_INVALID', f'Workspace state cannot be a file link: {path}')
-    value = json.loads(path.read_text(encoding='utf-8'))
+    for attempt in range(4):
+        if path.is_symlink():
+            raise WorkspaceError('WORKSPACE_PATH_INVALID', f'Workspace state cannot be a file link: {path}')
+        try:
+            value = json.loads(path.read_text(encoding='utf-8'))
+            break
+        except PermissionError:
+            # Windows can deny an open while an atomic replacement is in progress.
+            if attempt == 3:
+                raise
+            time.sleep(0.01 * (attempt + 1))
     if not isinstance(value, dict):
         raise WorkspaceError('WORKSPACE_STATE_INVALID', f'Invalid state: {path}')
     return value
@@ -132,9 +146,14 @@ def _validate_workspace_location(workspace_root: str | Path, project: str) -> Pa
         candidate = candidate.resolve()
         base = run_archive.PROJECT_ROOT.resolve()
         projects, runs = base / 'projects', base / 'runs'
-        if candidate.is_relative_to(projects):
+        if project == workspace_storage.RIG_UPDATE_NAMESPACE:
+            if workspace_storage.rig_update_workspace_at(Path(workspace_root)) != candidate:
+                raise WorkspaceError('WORKSPACE_PATH_INVALID',
+                                     'YSJ rig update workspace must be under its configured asset route.')
+        elif candidate.is_relative_to(projects):
             parts = candidate.relative_to(projects).parts
-            if len(parts) != 2 or parts[0] != run_archive._safe_segment(project, 'default'):
+            namespace = workspace_project({'workspace_project': project})
+            if parts[:-1] != tuple(namespace.split('/')):
                 raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'Workspace directory/project does not match.')
         elif not (candidate.is_relative_to(runs) and len(candidate.relative_to(runs).parts) == 1):
             raise WorkspaceError('WORKSPACE_PATH_INVALID', 'Workspace is outside the managed roots.')
@@ -159,7 +178,8 @@ def _validate_run_identity(workspace_root: str | Path, workspace_id: str,
             raise WorkspaceError('WORKSPACE_PATH_INVALID', 'Workspace root must be an absolute path.')
         base = run_archive.PROJECT_ROOT.resolve()
         candidate = supplied.resolve()
-        if not any(candidate.is_relative_to(base / name) for name in ('projects', 'runs')):
+        if (not any(candidate.is_relative_to(base / name) for name in ('projects', 'runs'))
+                and workspace_storage.rig_update_workspace_at(supplied) != candidate):
             raise WorkspaceError('WORKSPACE_PATH_INVALID', 'Workspace is outside the managed roots.')
         if not (candidate / '.info').resolve().is_relative_to(candidate):
             raise WorkspaceError('WORKSPACE_PATH_INVALID', 'Workspace metadata must remain inside its directory.')
@@ -183,6 +203,10 @@ def _validate_run_identity(workspace_root: str | Path, workspace_id: str,
         candidate = _validate_workspace_location(candidate, project)
     if state.get('wf_id') != workspace_id or state.get('project') != project:
         raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'Workspace identity/project does not match.')
+    if project == workspace_storage.RIG_UPDATE_NAMESPACE and (
+            state.get('business_task_id') != workspace_id or workspace_storage.rig_update_workspace_for(workspace_id) != candidate
+            or state.get('asset_name') != candidate.name):
+        raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'YSJ rig update asset/task identity does not match.')
     if business_task_id and state.get('business_task_id') != business_task_id:
         raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'Workspace business task does not match.')
     return candidate, state
@@ -196,8 +220,9 @@ def verify_workspace_identity(workspace_root: str | Path, workspace_id: str,
     No Redis lookup, allocation, state mutation, runtime admission or DCC import
     occurs here. Mutable scene/last-activity fields never define task identity.
     """
-    if not isinstance(project, str) or not project or any(char in project for char in '/\\:') or project in ('.', '..'):
-        raise WorkspaceError('WORKSPACE_PROJECT_INVALID', 'Invalid project key.')
+    if project is None:
+        raise WorkspaceError('WORKSPACE_PROJECT_INVALID', 'An explicit storage namespace is required.')
+    workspace_project({'workspace_project': project})
     _validate_id(business_task_id)
     if not isinstance(allocation_receipt, str):
         raise WorkspaceError('WORKSPACE_RECEIPT_INVALID', 'Allocation receipt must be an operation ID.')
@@ -244,14 +269,29 @@ def verify_workspace_identity(workspace_root: str | Path, workspace_id: str,
 
 def _resolve(workspace_id: str, project: str, business_task_id: str = '') -> Path:
     _validate_id(workspace_id)
-    if not project or any(char in project for char in '/\\:') or project in ('.', '..'):
-        raise WorkspaceError('WORKSPACE_PROJECT_INVALID', 'Invalid project key.')
-    candidate = run_archive.get_run_dir(workspace_id)
-    if not (candidate / '.info' / 'run_state.json').is_file():
+    if project is None:
+        raise WorkspaceError('WORKSPACE_PROJECT_INVALID', 'An explicit storage namespace is required.')
+    workspace_project({'workspace_project': project})
+    if project == workspace_storage.RIG_UPDATE_NAMESPACE:
         candidate = run_archive._find_existing_run_dir(workspace_id, project)
+    else:
+        candidate = run_archive.get_run_dir(workspace_id)
+        if not (candidate / '.info' / 'run_state.json').is_file():
+            candidate = run_archive._find_existing_run_dir(workspace_id, project)
     if candidate is None:
         raise WorkspaceError('WORKSPACE_NOT_FOUND', 'Unknown workspace_id; retain its original project key.')
     return _validate_run_identity(candidate, workspace_id, project, business_task_id)[0]
+
+
+def read_existing_work_order(workspace_id: str, project: str, expected_order: str = '') -> dict:
+    """Read the canonical work order in the selected storage namespace."""
+    candidate = _resolve(workspace_id, project, expected_order)
+    _, state = _validate_run_identity(candidate, workspace_id, project, expected_order)
+    order = state.get('business_task_id')
+    if not order:
+        raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'The workspace has no recorded business task.')
+    _validate_id(order)
+    return {'business_task_id': order, 'asset_name': state.get('asset_name') or 'untitled'}
 
 
 def workspace_result(payload: dict) -> dict:
@@ -261,6 +301,18 @@ def workspace_result(payload: dict) -> dict:
         'workspace_id', 'business_task_id', 'run_dir', 'report_path',
         'workspace_report_path', 'operation_dir', 'runtime', 'project', 'workspace_project'
     ) if key in payload}
+
+
+def _anonymous_machine_directory(payload, kind):
+    """Keep a display-only name out of newly generated Maya filesystem paths."""
+    name = payload.get('asset_name')
+    if not isinstance(name, str) or name.isascii():
+        return None
+    if kind == 'workflow':
+        steps = (payload.get('_workflow_plan') or {}).get('steps', [])
+    else:
+        steps = payload.get('api_chain') or [{'api_id': payload.get('api_id')}]
+    return payload['task_id'] if any(str(step.get('api_id') or '').startswith('maya.') for step in steps) else None
 
 
 def _render_summary(run_dir: Path, state: dict, *, path_projection=None) -> None:
@@ -379,9 +431,9 @@ def audit_only_operation(payload: dict, kind: str, *, _calls=None) -> bool:
             or payload.get('scene_action') == 'open' or kind == 'workflow'):
         return False
     calls = _operation_contracts(payload, kind) if _calls is None else _calls
-    return bool(calls) and all(spec['executor'] == 'ue' or
+    return bool(calls) and all((spec['executor'] == 'ue' and (spec['api_id'] not in ('ue.editor.action.invoke', 'ue.editor.python.execute') or params.get('port'))) or
                (spec['executor'] == 'pipeline' and spec.get('access') == 'read')
-               for spec, _, _ in calls)
+               for spec, params, _ in calls)
 
 
 def start_operation(payload: dict, kind: str, *, foreground: bool = False) -> dict:
@@ -420,6 +472,16 @@ def _start_operation(payload: dict, kind: str, *, foreground: bool = False) -> d
     if audit_only_operation(payload, kind, _calls=calls):
         return workspace_result(payload)
 
+    routed = project == workspace_storage.RIG_UPDATE_NAMESPACE
+    asset_type = ''
+    if routed:
+        if not requested and not business_task_id:
+            raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'YSJ rig update requires business_task_id to be <chr or prp>-<asset_name>.')
+        types = {params['asset_type'] for spec, params, _ in calls
+                 if spec['api_id'] == 'pipeline.workspace.stage_scene' and params.get('asset_type')}
+        if len(types) > 1:
+            raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'Stage calls disagree on the YSJ asset category.')
+        asset_type = next(iter(types), '')
     business_run_dir = None
     if business_task_id and not requested:
         try:
@@ -445,17 +507,25 @@ def _start_operation(payload: dict, kind: str, *, foreground: bool = False) -> d
         except WorkspaceError as exc:
             if exc.code != 'WORKSPACE_NOT_FOUND':
                 raise
+            if routed and payload.get('project') != 'ysj':
+                raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'New YSJ rig update workspaces require project=ysj.')
             run_dir = run_archive.create_run_dir(
                 requested, project, payload.get('asset_name', 'untitled'),
                 payload.get('submitted_at'), directory_name=business_task_id,
-                business_task_id=business_task_id,
+                business_task_id=business_task_id, asset_type=asset_type,
             )
             run_dir = _resolve(requested, project, business_task_id)
     else:
         requested = task_id
         run_dir = run_archive.create_run_dir(task_id, project, payload.get('asset_name', 'untitled'),
-                                             payload.get('submitted_at'))
-        run_dir = _resolve(requested, project)
+                                             payload.get('submitted_at'),
+                                             directory_name=_anonymous_machine_directory(payload, kind))
+        run_dir, _ = _validate_run_identity(run_dir, requested, project)
+    if routed:
+        asset_name = payload.get('asset_name')
+        if ((asset_type and asset_type != run_dir.parent.name)
+                or (asset_name and asset_name != 'untitled' and asset_name != run_dir.name)):
+            raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'YSJ rig update asset or category differs from the workspace.')
     operation_paths(run_dir, task_id)
     with _lock(run_dir):
         paths = operation_paths(run_dir, task_id)
@@ -470,7 +540,9 @@ def _start_operation(payload: dict, kind: str, *, foreground: bool = False) -> d
         state_path = run_dir / '.info' / 'run_state.json'
         state = _read(state_path)
         state.update(workspace_mode=True, last_activity=time.time())
-        if business_task_id:
+        if routed:
+            business_task_id = state['business_task_id']
+        elif business_task_id:
             state['business_task_id'] = business_task_id
         state.setdefault('scene_hosts', {})
         _write(state_path, state)
@@ -523,3 +595,55 @@ def record_scene_binding(run_dir: str | Path, dcc: str, binding: dict) -> None:
         state.setdefault('scene_hosts', {})[dcc] = dict(binding)
         state['last_activity'] = time.time()
         _write(path, state)
+
+
+def operation_info_dir(payload: dict, run_dir: Path) -> Path:
+    """Temporary workflow intermediates belong to its root operation."""
+    lease = payload.get('runtime') or {}
+    if lease.get('lifecycle') != 'workflow':
+        return run_dir / '.info'
+    root_id = payload.get('workflow_id') if payload.get('_workspace_subchain') else payload['task_id']
+    if root_id != lease.get('operation_id'):
+        raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'Workflow artifacts require their own operation.')
+    state = operation_paths(run_dir, root_id)['state']
+    path = state.with_name(state.stem + '_artifacts')
+    if path.is_symlink() or not _resolved_path(path).is_relative_to(_resolved_path(run_dir)):
+        raise WorkspaceError('WORKSPACE_PATH_INVALID', 'Workflow artifacts cannot redirect.')
+    return path
+
+
+def record_allocation(run_dir: str | Path, workspace_id: str, project: str,
+                      business_task_id: str, task_id: str) -> str:
+    """Record the allocation API's own operation as the workspace allocation receipt.
+
+    A previously recorded receipt that still verifies is kept, so repeated
+    allocation never moves an existing binding. Returns the recorded receipt.
+    """
+    _validate_id(business_task_id)
+    _validate_id(task_id)
+    candidate, _ = _validate_run_identity(run_dir, workspace_id, project, business_task_id)
+    with _lock(candidate):
+        path = candidate / '.info' / 'run_state.json'
+        state = _read(path)
+        current = state.get('allocation_receipt')
+        if isinstance(current, str) and current and current != task_id:
+            try:
+                verify_workspace_identity(candidate, workspace_id, project, business_task_id, current)
+                return current
+            except WorkspaceError:
+                pass
+        state['allocation_receipt'] = task_id
+        _write(path, state)
+    return task_id
+
+
+def allocated_workspace_identity(workspace_root: str | Path, workspace_id: str,
+                                 project: str, business_task_id: str) -> dict:
+    """Read-only verification of the receipt recorded by pipeline.workspace.allocate."""
+    _validate_id(business_task_id)
+    _, state = _validate_run_identity(workspace_root, workspace_id, project, business_task_id)
+    receipt = state.get('allocation_receipt')
+    if not isinstance(receipt, str) or not receipt:
+        raise WorkspaceError('WORKSPACE_NOT_ALLOCATED',
+                             'No allocation receipt is recorded; call pipeline.workspace.allocate.')
+    return verify_workspace_identity(workspace_root, workspace_id, project, business_task_id, receipt)

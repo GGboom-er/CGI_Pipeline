@@ -1,5 +1,5 @@
 api_id: pipeline.pipeline.pipeline_compare_asset
-version: 1.0.2
+version: 2.0.0
 name: 资产对比（统一入口）
 executor: pipeline
 capability: asset.compare
@@ -9,10 +9,9 @@ stages:
 targets:
 - asset
 - metadata
-access: write
+access: read
 effects:
   file_read: Reads both asset-info files and Alembic sources.
-  file_write: Writes compare_result.json; the report body is returned in the receipt.
 execution_modes:
 - background
 surfaces:
@@ -23,11 +22,11 @@ modes:
 inputs:
   input_source:
     type: string
-    default: ''
+    required: true
     description: source 侧 _info.json 或 .abc 路径
   input_target:
     type: string
-    default: ''
+    required: true
     description: target 侧 _info.json 或 .abc 路径
   label_source:
     type: string
@@ -37,18 +36,12 @@ inputs:
     type: string
     default: ''
     description: target 标签
-  output_path:
-    type: string
-    default: ''
-    description: compare_result.json 输出路径。workflow/单API调用必须传入任务沙盒 .info 路径或可推导 info_dir。
 preconditions:
 - ABC 使用轻量点位读取；只比较既有几何标准，不检查法线或 UV。有限仿射镜像和零缩放可比较，非有限点或非仿射矩阵拒绝。
 - 项目配置通过统一 config/{project}_config.json 接口加载。
-- 后台模式由 CGI Worker 打开或复用对应 DCC 场景。
+- 文件在 Pipeline 进程读取。需要落盘时将 compare_result 传给 pipeline.asset.write_compare_result。
 idempotent: true
 outputs:
-  output_path: Actual operation output path; present only when this branch produces
-    or identifies a file.
   matched_total: 'Optional by action: matched total returned by the source implementation.'
   matched_same: 'Optional by action: matched same returned by the source implementation.'
   matched_different: 'Optional by action: matched different returned by the source
@@ -87,7 +80,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 纯 JSON/ABC 数据对比。三步漏斗（路径→等点数→空间）配对，输出 source 侧每个 mesh 相对 target 的 4 种事实归属 + 算法层 7 标签细分。
-  usage: execute_api(pipeline.pipeline.pipeline_compare_asset, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 纯 JSON/ABC 数据对比。三步漏斗（路径→等点数→空间）配对，输出 source 侧每个 mesh 相对 target 的 4 种事实归属 + 算法层 7 标签细分。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

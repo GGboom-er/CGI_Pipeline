@@ -57,7 +57,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 在当前 Maya 场景创建一个受参数约束的多边形原语并返回长路径。
-  usage: "execute_api(maya.asset.maya_create_primitive, params={primitive_type: cube, name: probe})"
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 场景搭建、API smoke 或 workflow 的几何起点。
   safety: 写入当前任务沙盒中的 Maya 场景；不覆盖已有节点，失败返回 ERROR。
 tests:

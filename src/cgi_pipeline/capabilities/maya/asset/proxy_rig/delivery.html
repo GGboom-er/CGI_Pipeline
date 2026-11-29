@@ -4,71 +4,39 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%%TITLE%%</title>
 <style>
-:root{font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:#243548;background:#f4f6f8}
-body{max-width:1800px;margin:auto;padding:24px}h1,h2,h3{color:#15283c}h2{margin-top:32px}
-section{background:white;border:1px solid #dce3e9;border-radius:10px;padding:18px;margin:20px 0}
-table{border-collapse:collapse;background:white;width:100%;font-size:15px}
-td,th{padding:12px;border-bottom:1px solid #dce3e9;text-align:left;vertical-align:top;overflow-wrap:anywhere;white-space:pre-line}
-th{background:#e9eff4}.metric{font-size:24px;font-weight:650}.metric span{font-size:16px;font-weight:400;margin-left:14px}
-.note{color:#52677b}.path{overflow-wrap:anywhere}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
-button{font:inherit;padding:7px 14px;border:1px solid #acbdcc;border-radius:6px;background:#fff;color:#243548;cursor:pointer}
-button[aria-pressed="true"]{background:#173d60;color:white;border-color:#173d60}
-.toolbar span{margin-left:auto;color:#52677b;font-size:14px}.pair{display:block;background:#252525}
-figure{margin:0}figure img{display:block;width:100%;height:auto;cursor:zoom-in}
-figcaption{padding:6px;text-align:center;background:#f4f6f8;color:#52677b}
-.compare[data-mode="after"] figure:first-child,.compare[data-mode="before"] figure:last-child{display:none}
-.compare[data-mode="split"] .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-dialog{width:calc(100vw - 32px);max-width:none;height:calc(100vh - 32px);max-height:none;padding:0;border:0;background:#16191d;color:#eaf1f6}
-dialog::backdrop{background:#000c}dialog .toolbar{padding:10px;margin:0;border-bottom:1px solid #49545e}
-dialog .toolbar span{color:#c3ced8}.canvas{height:calc(100% - 68px);overflow:auto;display:flex;align-items:flex-start;justify-content:center}
-.canvas img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
-.canvas.native{display:block}.canvas.native img{max-width:none;max-height:none;width:auto;height:auto;margin:auto}
-.empty{padding:20px}.visual-warning{border:2px solid #c58224;background:#fff7e7}
-.review[data-decision="needs_revision"]{border:2px solid #c58224;background:#fff7e7}.review-checks{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-.review-check[data-status="fail"]{color:#a32821}.review-check[data-status="pass"]{color:#24633c}summary{cursor:pointer;color:#52677b;padding:8px 0}
-@media(max-width:900px){body{padding:12px}td,th{padding:8px}.compare[data-mode="split"] .pair{grid-template-columns:1fr}}
+:root{font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#243548;background:#f3f5f7;--line:#dce3e9;--blue:#173d60}
+*{box-sizing:border-box}body{max-width:1600px;margin:auto;padding:20px 28px}h1{font-size:25px;margin:0}h2{font-size:17px;margin:0 0 10px}h3{font-size:14px;margin:0 0 6px}p{margin:5px 0}a{color:var(--blue)}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.metric{font-size:21px;font-weight:650;margin-left:auto}.metric span{font-size:14px;font-weight:400;color:#52677b}.file-link{border:1px solid var(--line);padding:6px 12px;border-radius:6px;background:white;text-decoration:none}.source{font-size:12px;color:#627486}
+section,details{background:white;border:1px solid var(--line);border-radius:9px;padding:14px;margin:12px 0}.review{border-left:4px solid #47775b}.review[data-decision="needs_revision"],.review[data-decision="pending_review"]{border-left-color:#b17720}.review h2 span{font-size:12px;color:#886020;margin-left:10px}.review p{font-size:14px}.three-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:5px;background:white;color:inherit;padding:5px 11px}button:focus-visible,a:focus-visible{outline:3px solid #5c99c4;outline-offset:2px}button[aria-selected="true"]{background:var(--blue);border-color:var(--blue);color:white}
+[hidden]{display:none!important}.compare{position:relative}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;background:#252525;overflow:hidden;border-radius:5px}figure{margin:0;min-width:0}figure img{display:block;width:100%;height:clamp(220px,25vh,310px);object-fit:contain;cursor:zoom-in}figcaption{text-align:center;background:#eaf0f4;color:#52677b;font-size:12px;padding:3px}.enlarge{position:absolute;right:6px;top:6px;font-size:11px;padding:3px 7px;opacity:0}.compare:hover .enlarge,.enlarge:focus-visible{opacity:1}
+.parts h2{display:flex;align-items:center;gap:14px}small{font-size:12px;color:#627486;font-weight:400}.part-tabs,.view-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}.part-tabs i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ce8e30;margin-right:6px}.part-heading{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.part-heading span{font-size:14px;color:#52677b}.part-heading b{font-size:13px;margin-left:auto;color:#886020}.observation{font-size:13px;color:#52677b;margin:6px 0 10px}.parts figure img{height:clamp(260px,36vh,420px)}.view-tabs button{font-size:12px;padding:3px 10px}
+summary{cursor:pointer;color:#52677b;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-line}th{background:#eef2f5}.note{font-size:12px;color:#627486}
+dialog{width:calc(100vw - 24px);height:calc(100vh - 24px);max-width:none;max-height:none;padding:0;border:0;border-radius:8px;background:#1b1f24;color:#eef3f7}dialog::backdrop{background:#000c}.viewer-toolbar{height:52px;display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid #49545e}.viewer-toolbar button{background:#2b3642;color:white;border-color:#52677b}.viewer-toolbar span{font-size:12px;color:#becbd5}#viewer-title{margin-right:auto}#close{margin-left:8px}.viewer-pair{display:grid;grid-template-columns:1fr 1fr;gap:6px;height:calc(100% - 52px)}.viewer-side{min-width:0;display:flex;flex-direction:column}.viewer-side>span{text-align:center;font-size:13px;padding:5px}.viewport{flex:1;overflow:hidden;position:relative;touch-action:none;cursor:grab;background:#252525}.viewport img{position:absolute;left:50%;top:50%;max-width:100%;max-height:100%;transform:translate(-50%,-50%);transform-origin:center;object-fit:contain;user-select:none;pointer-events:none}.viewport.dragging{cursor:grabbing}
+@media(max-width:800px){body{padding:12px}.metric{margin-left:0;font-size:18px}.three-grid{gap:5px}.overview{padding:9px}.overview figure img{height:180px}.viewer-toolbar{gap:5px}#viewer-title{display:none}}@media(max-width:520px){.three-grid{grid-template-columns:1fr}.overview figure img{height:220px}.part-heading{gap:6px}.viewer-toolbar span{display:none}}
 </style>
-<h1>%%TITLE%%</h1>
-<p class="metric">%%TOTAL%%</p>
-<p class="path">候选：<a href="%%FILE_URI%%">%%FILE_PATH%%</a></p>
-<p>%%SOURCE_NOTE%%</p>
+<header><h1>%%TITLE%%</h1><a class="file-link" href="%%FILE_URI%%" title="%%FILE_PATH%%">打开 Maya 文件 ↗</a><p class="metric">%%TOTAL%%</p></header>
+<div class="source">%%SOURCE_NOTE%%</div>
 %%VISUAL_NOTES%%
-<h2>执行步骤与耗时</h2>
-<table><tr><th>步骤</th><th>输入与参数</th><th>结果</th><th>耗时</th></tr>%%TIMING%%</table>
-<p class="note">%%BUILD_SCOPE%%</p>
-<h2>部位结果</h2>
-<table><tr><th>部位</th><th>参与合并模型</th><th>优化前面数</th><th>优化后面数</th><th>减少比例</th></tr>%%SUMMARY%%</table>
-%%REGIONS%%
+<section class="overview"><h2>整体三视图</h2><div class="three-grid">%%THREE_VIEWS%%</div></section>
 %%PARTS%%
-%%WINGS_SECTION%%
-%%THREE_SECTION%%
-<dialog id="viewer" aria-label="原尺寸模型对比">
- <div class="toolbar">
-  <button data-view="before">优化前</button><button data-view="after">优化后</button>
-  <button id="fit" aria-pressed="true">适应窗口</button><button id="native" aria-pressed="false">原尺寸100%</button>
-  <span id="dimensions"></span><button id="close">关闭 Esc</button>
- </div>
- <div class="canvas"><img id="large" alt="模型对比原图"></div>
+%%REGIONS%%
+%%CACHE%%
+<details><summary>执行记录与耗时</summary><table><tr><th>步骤</th><th>输入与参数</th><th>结果</th><th>耗时</th></tr>%%TIMING%%</table><p class="note">%%BUILD_SCOPE%%</p></details>
+<dialog id="viewer" aria-label="前后并排放大比较">
+<div class="viewer-toolbar"><strong id="viewer-title">前后对比</strong><button id="fit">适应窗口</button><button id="zoom-out" aria-label="缩小">−</button><span id="zoom-label">100%</span><button id="zoom-in" aria-label="放大">＋</button><button id="native">原图 100%</button><span>滚轮缩放 · 拖动同步移动</span><button id="close">关闭 Esc</button></div>
+<div class="viewer-pair"><div class="viewer-side"><span>原件</span><div class="viewport"><img alt="原件"></div></div><div class="viewer-side"><span>优化后</span><div class="viewport"><img alt="优化后"></div></div></div>
 </dialog>
 <script>
-const viewer=document.querySelector('#viewer'),large=document.querySelector('#large');let active=null;
-function setMode(group,mode){
- group.dataset.mode=mode;
- group.querySelectorAll('[data-mode-button]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.modeButton===mode)));
-}
-function show(stage){
- const source=active.querySelectorAll('figure img')[stage==='before'?0:1];large.src=source.src;large.alt=source.alt;
- viewer.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===stage)));
-}
-document.querySelectorAll('.compare').forEach(group=>{
- group.querySelectorAll('[data-mode-button]').forEach(button=>button.addEventListener('click',()=>setMode(group,button.dataset.modeButton)));
- group.querySelectorAll('figure img').forEach((img,index)=>img.addEventListener('click',()=>{active=group;show(index?'after':'before');viewer.showModal()}));
-});
-large.addEventListener('load',()=>document.querySelector('#dimensions').textContent=large.naturalWidth+' × '+large.naturalHeight+' · PNG原图');
-viewer.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)));
-function zoom(native){document.querySelector('.canvas').classList.toggle('native',native);document.querySelector('#native').setAttribute('aria-pressed',String(native));document.querySelector('#fit').setAttribute('aria-pressed',String(!native))}
-document.querySelector('#native').addEventListener('click',()=>zoom(true));document.querySelector('#fit').addEventListener('click',()=>zoom(false));
-document.querySelector('#close').addEventListener('click',()=>viewer.close());
-document.addEventListener('keydown',e=>{if(viewer.open&&e.key==='1')show('before');if(viewer.open&&e.key==='2')show('after')});
+const viewer=document.querySelector('#viewer'),ports=[...viewer.querySelectorAll('.viewport')],images=ports.map(p=>p.querySelector('img'));let scale=1,x=0,y=0,drag=null,opener=null;
+function transform(){images.forEach(i=>i.style.transform=`translate(calc(-50% + ${x}px),calc(-50% + ${y}px)) scale(${scale})`);document.querySelector('#zoom-label').textContent=Math.round(scale*100)+'%'}
+function fit(){scale=1;x=y=0;transform()}
+function zoom(factor){scale=Math.max(1,Math.min(12,scale*factor));if(scale===1){x=0;y=0}transform()}
+function openPair(group,button){opener=button;group.querySelectorAll('figure img').forEach((i,n)=>{images[n].src=i.src});document.querySelector('#viewer-title').textContent=group.closest('.part-panel')?.querySelector('strong')?.textContent||group.closest('article')?.querySelector('h3')?.textContent||'前后对比';viewer.showModal();fit()}
+document.querySelectorAll('.compare').forEach(group=>{group.querySelectorAll('figure img,.enlarge').forEach(b=>b.addEventListener('click',()=>openPair(group,b)))});
+document.querySelectorAll('[role="tablist"]').forEach(list=>{const buttons=[...list.querySelectorAll('[role="tab"]')];function select(button){buttons.forEach(b=>{let chosen=b===button;b.setAttribute('aria-selected',chosen);b.tabIndex=chosen?0:-1;document.getElementById(b.getAttribute('aria-controls')).hidden=!chosen})}buttons.forEach(b=>{b.addEventListener('click',()=>select(b));b.addEventListener('keydown',e=>{let index=buttons.indexOf(b);if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();index=e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;select(buttons[index]);buttons[index].focus()}})})});
+ports.forEach(p=>{p.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?1.15:1/1.15)},{passive:false});p.addEventListener('pointerdown',e=>{drag={id:e.pointerId,x:e.clientX,y:e.clientY};p.setPointerCapture(e.pointerId);p.classList.add('dragging')});p.addEventListener('pointermove',e=>{if(!drag)return;x+=e.clientX-drag.x;y+=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;transform()});function release(){drag=null;p.classList.remove('dragging')}p.addEventListener('pointerup',release);p.addEventListener('pointercancel',release)});
+document.querySelector('#fit').onclick=fit;document.querySelector('#zoom-in').onclick=()=>zoom(1.25);document.querySelector('#zoom-out').onclick=()=>zoom(.8);document.querySelector('#native').onclick=()=>{let i=images[0];scale=Math.max(1,Math.min(12,i.naturalWidth/i.clientWidth));x=y=0;transform()};document.querySelector('#close').onclick=()=>viewer.close();viewer.addEventListener('close',()=>{fit();if(opener instanceof HTMLButtonElement)opener.focus()});
+function revealHash(){let target=document.getElementById(location.hash.slice(1));if(!target)return;let sub=target.closest('.view-panel'),part=target.closest('.part-panel');[part,sub].forEach(p=>{if(p){let b=document.querySelector('[aria-controls="'+p.id+'"]');if(b)b.click()}});target.scrollIntoView({block:'center'})}window.addEventListener('hashchange',revealHash);if(location.hash)revealHash();
 </script>
 </html>

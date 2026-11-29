@@ -134,7 +134,7 @@ def test_workflow_archives_same_basename_reports_by_step_and_field(runtime, monk
         {'step_id': steps[0], 'api_id': 'maya.scene.selection.get'},
         {'step_id': steps[1], 'api_id': 'maya.scene.selection.get'},
     ]})
-    result = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    result = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         workflow_id='archive-reports', source_path=str(runtime.source))))
     assert result['status'] == 'WORKFLOW_SUCCESS', result
     task_id = result['task_id']

@@ -7,6 +7,7 @@ import time
 from typing import Any, Callable
 
 from cgi_pipeline.contracts import ApiContext, make_api_receipt
+from .scene_transaction import mutate as _mutate
 
 _HARD_MAX = 2000
 _MAX_KEY_TARGETS = 65536
@@ -74,18 +75,6 @@ def _timeline(cmds) -> dict[str, Any]:
     }
 
 
-def _mutate(cmds, name: str, operation: Callable[[], Any]) -> Any:
-    cmds.undoInfo(openChunk=True, chunkName=name)
-    try:
-        result = operation()
-        cmds.undoInfo(closeChunk=True)
-        return result
-    except Exception:
-        cmds.undoInfo(closeChunk=True)
-        cmds.undo()
-        raise
-
-
 def manage_time(params: dict, context: ApiContext) -> dict:
     started = time.perf_counter(); cmds = _cmds(context)
 
@@ -99,7 +88,7 @@ def manage_time(params: dict, context: ApiContext) -> dict:
             try:
                 cmds.currentTime(frame, update=True)
                 timeline = _timeline(cmds)
-            except Exception as exc:
+            except BaseException as exc:
                 try:
                     cmds.currentTime(before["current_frame"], update=True)
                 except Exception as restore_exc:
@@ -173,8 +162,7 @@ def manage_keyframes(params: dict, context: ApiContext) -> dict:
             if attributes:
                 kwargs["attribute"] = attributes
             if start is not None or end is not None:
-                kwargs["time"] = (start if start is not None else end,
-                                  end if end is not None else start)
+                kwargs["time"] = (start, end)
             values = cmds.keyframe(node, **kwargs) or []
             times = sorted(set(float(value) for value in values))
             return {"node": node, "times": times, "count": len(times)}
@@ -209,8 +197,7 @@ def manage_keyframes(params: dict, context: ApiContext) -> dict:
                     if attributes:
                         kwargs["attribute"] = attributes
                     if start is not None or end is not None:
-                        kwargs["time"] = (start if start is not None else end,
-                                          end if end is not None else start)
+                        kwargs["time"] = (start, end)
                     rows.append({"node": node, "changed": int(cmds.cutKey(node, **kwargs) or 0)})
             else:
                 raise ValueError(f"Unsupported keyframe action: {action}")

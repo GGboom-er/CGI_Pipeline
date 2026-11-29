@@ -15,7 +15,10 @@
         "lgt_comp": "publish/lgt_comp"
     },
     "protected_roots": [
-        "X:/Project/",
+        "X:/",
+        "P:/",
+        "//fileserver.invalid/pipelineToolkit/",
+        "\\\\fileserver.invalid\\pipelineToolkit\\",
         "//server/",
         "\\\\server\\"
     ],

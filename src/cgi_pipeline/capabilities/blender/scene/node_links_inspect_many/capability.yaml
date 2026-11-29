@@ -26,7 +26,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {BLENDER_SCENE_CORE_OPERATION_FAILED: Invalid owner tree or Blender context.}
 recovery: [Correct owner names or reduce max_items.]
-help: {summary: Inspect Blender node-tree links., usage: "execute_api(blender.scene.node_links.inspect_many, params={items})", scenario: Trace material world or geometry-node graphs., safety: Read-only and bounded.}
+help: {summary: Inspect Blender node-tree links., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Trace material world or geometry-node graphs., safety: Read-only and bounded.}
 tests: {contract: tests/test_blender_scene_core_apis.py}
 handler: cgi_pipeline.capabilities.blender.scene_core:inspect_node_links_many
 implementation: {status: implemented}

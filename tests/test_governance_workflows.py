@@ -53,11 +53,11 @@ def test_checker_rejects_bad_expanded_workflow_branches(tmp_path, monkeypatch, c
     assert issues, case
 
 
-def test_checker_counts_legal_plans_including_readonly_proxy_draft():
+def test_checker_counts_legal_plans():
     from cgi_pipeline.catalog import list_capabilities
     issues, count = _checker()(ROOT / 'workflows', {spec['api_id'] for spec in list_capabilities()})
     assert issues == []
-    assert count == 8  # Seven existing variants plus the read-only Proxy inspection draft.
+    assert count == 5  # Two build options and three saved sync modes.
 
 
 def test_checker_accepts_null_policy_and_skips_only_explicit_reject(tmp_path, monkeypatch):

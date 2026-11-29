@@ -1,0 +1,45 @@
+api_id: pipeline.rig.proxy_plan
+version: 1.0.2
+executor: pipeline
+capability: rigging.proxy
+operation: plan
+stages: [pipeline]
+targets: [metadata, report]
+access: write
+effects:
+  file_read: Read one managed full Proxy inventory JSON; no scene is opened.
+  file_write: Write one validated plan JSON under the task workspace .info/proxy_rig.
+execution_modes: [background]
+surfaces: [service]
+modes: [apply]
+inputs:
+  inventory_path: {type: string, required: true, description: 'Full inventory_path from current proxy_rig inspect, after required preparation.'}
+  character: {type: string, required: true, description: Canonical ASCII character name.}
+  source_master: {type: object, required: true, description: 'Provenance {path,version}; formal Master stays read-only.'}
+  output_path: {type: string, required: true, description: Managed candidate .ma/.mb path ending _proxyRig_vNNN; no file is opened or saved here.}
+  decisions:
+    type: object
+    required: false
+    description: 'groups cover every cache UUID exactly once: {sources:[UUID],reason,reduction_percent:90} removes 90 percent; 0 means keep, with retention_evidence when required. Alternatively regions:[{name,faces:all|protected|reducible|[IDs]|{ranges:[[start,end]]},reduction_percent,search?,preserve_border?}]. Automatic mapped groups reuse current protected/reducible masks. search.work_groups accepts the same compact faces selectors, preserving method/source_quad_loops options. Optional merges:[{sources,reason,output_name?,search?}] combine after independent reduction. Optional review_parts:[{id,label,sources}] computes current before_faces. Optional weights and cleanup_unused_materials pass to existing validator. No visual decision is invented.'
+  decisions_path: {type: string, required: false, description: 'Alternative managed JSON of the same decisions object; use existing machine-produced selections containing large native edge arrays without retransmitting them. Mutually exclusive with decisions.'}
+  foreground_port: {type: integer, required: false, description: 'Known task-owned Maya port for returned apply call; omitted returns requires_binding, never chooses a user session.'}
+  apply_options: {type: object, required: false, description: 'Optional views or views_plan_path, panel, source_inventory_path, reuse_recipe_path, reference_views_path, reuse_views_path and reuse_geometry forwarded to apply; use original pre-preparation inventory for delivery provenance.'}
+preconditions: [Full current inventory and reviewed decisions or decisions_path; all required scene preparation already completed.]
+idempotent: false
+outputs:
+  plan_path: Validated full plan artifact; complete face lists stay in JSON instead of the tool response.
+  summary: Counts and full_scene_coverage; no native execution or visual acceptance claim.
+  next_call: execute_api parameters for existing maya.asset.proxy_rig apply with workspace binding and current catalog version.
+  mcp_call_template: Explicit tool name and arguments wrapper for the same next_call.
+  requires_binding: Missing foreground_port must be supplied from the task-owned session before submitting next_call.
+statuses: [SUCCESS, BLOCKED, ERROR]
+errors: {PROXY_PLAN_INVALID: Invalid input or decisions; no plan artifact produced.}
+recovery: [Correct only the decision inputs; live apply rejects a stale scene fingerprint.]
+help:
+  summary: Compile compact reviewed Proxy decisions into a validated execution plan without launching Maya.
+  usage: 'execute_api(pipeline.rig.proxy_plan, project=ysj, workspace_project=<recorded>, workspace_id=<recorded>, params={inventory_path,character,source_master,output_path,decisions,foreground_port?})'
+  safety: Writes managed plan metadata only; never launches Maya or modifies source scenes.
+tests: {contract: tests/test_proxy_decision_plan.py}
+handler: cgi_pipeline.capabilities.pipeline.proxy_plan.handler:execute
+implementation: {status: implemented}
+verification: {level: live_tested, evidence: [tests/test_proxy_decision_plan.py, audit/api-4bc4d93ab68f.json, audit/api-6c376784a819.json]}

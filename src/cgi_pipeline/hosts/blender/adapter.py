@@ -24,6 +24,7 @@ IPC = FileIpcTransport(WORKER_ID, RUNTIME.root)
 CMD_FILE = IPC.cmd_file
 RESULT_DIR = IPC.result_dir
 POLL_INTERVAL = float(os.environ.get('IPC_POLL_INTERVAL_SEC', '0.2'))
+_scene_command_seen = False
 
 def _write_result(task_id: str, status: str, detail: str = ''):
     IPC.publish_result(task_id, status, detail)
@@ -31,6 +32,11 @@ def _write_result(task_id: str, status: str, detail: str = ''):
 
 def _dispatch_api(payload: dict):
     """在 Blender 主线程内执行一个 API。"""
+    global _scene_command_seen
+    # Background Blender can report is_dirty even at factory startup. Only
+    # this exact process can attest to its first command in an unnamed scene.
+    startup_scene = not _scene_command_seen and not bpy.data.filepath
+    _scene_command_seen = True
     task_id = payload.get('task_id', 'unknown')
     api_id = payload.get('api_id', '')
     try:
@@ -54,6 +60,7 @@ def _dispatch_api(payload: dict):
         api_context.setdefault('project', payload.get('project', ''))
         api_context.setdefault('asset_name', payload.get('asset_name', ''))
         api_context['bpy_module'] = bpy
+        api_context['blender_startup_scene'] = startup_scene
         api_result = execute_api(
             api_id,
             payload.get('api_params') or payload.get('params') or {},
@@ -91,10 +98,11 @@ def _poll_loop():
         try:
             payload = IPC.claim()
             if payload is not None:
+                if payload.get('api_id') == '__READY__':
+                    _write_result(payload['task_id'], 'SUCCESS', os.getpid())
+                    continue
                 if payload.get('api_id') == '__DIE__':
-                    # 不在此处 import sys：函数内 import 会把 sys 变成局部名，
-                    # 让下方 except 分支里的 sys.stderr 触发 UnboundLocalError
-                    sys.exit(0)
+                    return payload['task_id']
                 if payload.get('api_id') == '__RELOAD__':
                     # 剔除第一方模块，下次 execute_api 重新 import 到新代码；
                     # bpy 与已打开场景是 Blender 自身状态，不受影响。
@@ -110,4 +118,4 @@ def _poll_loop():
 
 
 if __name__ == '__main__':
-    _poll_loop()
+    _write_result(_poll_loop(), 'SUCCESS', 'Returning to Blender for native shutdown')

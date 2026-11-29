@@ -27,7 +27,7 @@ def install_workflow(runtime, monkeypatch, steps):
 
 
 def execute(runtime):
-    return asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    return asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         workflow_id='template-fixture', source_path=str(runtime.source))))
 
 

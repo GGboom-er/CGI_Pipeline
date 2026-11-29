@@ -23,6 +23,24 @@ def scene():
             "scene_fingerprint": "snapshot", "meshes": [mesh("a"), mesh("b"), mesh("face", 500)]}
 
 
+def test_retained_geometry_still_receives_common_skin_weight_cleanup(monkeypatch):
+    from types import SimpleNamespace
+    calls = []
+    def batch(name, params, **kwargs):
+        calls.append((name, params['skin_clusters']))
+        return {'skins': [{'skin_cluster': params['skin_clusters'][0]}], 'timing_seconds': {'total': 0.}}
+    engine = SimpleNamespace(finalize=lambda params: batch('verify', params),
+                             run=lambda params, **kw: batch('clean', params, **kw))
+    monkeypatch.setattr(core, '_weight_engine', lambda options: engine)
+    monkeypatch.setattr(safety, 'resolve', lambda cmds, uid: uid)
+    normalized = {'weights': {'method': 'dair_inspired'},
+        'keep': [], 'protect': [{'uuid': 'lash'}],
+        'by_id': {'lash': {'skin': {'uuid': 'lashSkin'}}}}
+    result = core._prune(None, normalized, [{'check': {'skin_cluster': 'newSkin'}}])
+    assert calls == [('verify', ['newSkin']), ('clean', ['lashSkin'])]
+    assert len(result['skins']) == 2
+
+
 def decisions():
     return {"policy_version": inventory.POLICY_VERSION, "scene_path": "/managed/source.ma",
             "scene_fingerprint": "snapshot", "character": "pengMoWang",
@@ -38,6 +56,35 @@ def test_processing_overlap_is_only_reduce_then_merge_and_protection_counts_as_c
     assert checked["changed"] == ["a", "b"]
     assert checked["full_scene_coverage"] is True
     assert checked["weights"]["max_influences"] == 12
+
+
+def test_live_bs_does_not_justify_retaining_supported_reducible_remainder():
+    snapshot, planned = scene(), decisions()
+    snapshot['region_candidates'] = [{'source_uuid':'face','supported':True,
+                                      'protected_faces':[0,1], 'reducible_faces':list(range(2,500))}]
+    with pytest.raises(ValueError, match='retention_evidence'):
+        policy.validate(snapshot, planned)
+    planned['protect'][0]['retention_evidence'] = {
+        'basis':'structure', 'evidence':'Original already has only the transverse sections needed at this joint'}
+    assert policy.validate(snapshot, planned)['full_scene_coverage']
+    snapshot['region_candidates'][0]['reducible_faces'] = []
+    planned['protect'][0].pop('retention_evidence')
+    assert policy.validate(snapshot, planned)['full_scene_coverage']
+    snapshot['region_candidates'][0].update(supported=False,required_preparation={'alembic_targets':True})
+    with pytest.raises(ValueError, match='required preparation'):
+        policy.validate(snapshot, planned)
+
+
+@pytest.mark.parametrize('editor_kind', ['nodeGraphEditorInfo', 'shapeEditorManager'])
+@pytest.mark.parametrize('numeric', [False, True])
+def test_node_editor_message_is_metadata_but_numeric_use_remains_protected(numeric, editor_kind):
+    class Host:
+        def nodeType(self, node): return editor_kind
+        def ls(self, node, **kw): return ['|mesh|shape']
+        def listConnections(self, node, **kw):
+            return ['shape.message','savedInfo.nodeInfo[0].dependNode'] + (
+                ['shape.outMesh','savedInfo.customInput'] if numeric else [])
+    assert deletion_scope.editor_message(Host(), '|mesh|shape', 'savedInfo') is not numeric
 
 
 def test_generated_proxy_disables_inherited_subdivision_without_touching_source(monkeypatch):
@@ -107,7 +154,6 @@ def test_representatives_bound_model_attention_for_a_thousand_feathers():
 
 
 def test_business_workflow_has_one_canonical_owner_and_explicit_foreground_entry():
-    import json
     import yaml
     root = Path(__file__).parents[1]
     raw = yaml.safe_load((root / "src/cgi_pipeline/capabilities/maya/asset/proxy_rig/capability.yaml").read_text(encoding="utf-8"))
@@ -115,7 +161,9 @@ def test_business_workflow_has_one_canonical_owner_and_explicit_foreground_entry
     assert raw["handler"] == "cgi_pipeline.capabilities.maya.asset.proxy_rig.adapter:execute"
     assert raw["inputs"]["plan"]["type"] == "object"
     assert raw["inputs"]["mode"]["choices"] == ["prepare", "inspect", "preview", "apply", "finalize_preview", "finalize"]
-    assert "foreground" in raw["help"]["usage"]
+    from cgi_pipeline.server.scope_routes import variants
+    assert ("export_asset", {"mode": "inspect"}) in variants(raw)
+    assert ("build_asset", {"mode": "apply"}) in variants(raw)
     draft = json.loads((root / "workflows/rig_master_to_proxy_rig.json").read_text(encoding="utf-8"))
     assert draft["status"] == "draft"
     assert "parameters" not in draft

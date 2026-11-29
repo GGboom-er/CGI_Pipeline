@@ -403,21 +403,11 @@ def _resolve_run_dir(task_id: str, given: str) -> Path:
         d = Path(given)
         d.mkdir(parents=True, exist_ok=True)
         return d
-    try:
-        from cgi_pipeline.core.service_manager import is_redis_alive
-        import redis
-        if is_redis_alive():
-            r = redis.Redis(host='127.0.0.1', port=6379, db=0, decode_responses=True)
-            cached = r.hget(f'wf:{task_id}:state', 'sandbox_dir')
-            if cached:
-                d = Path(cached)
-                d.mkdir(parents=True, exist_ok=True)
-                return d
-    except Exception as e:
-        redis_fallback_reason = str(e)
-    fallback = PROJECT_ROOT / 'runs' / task_id
-    fallback.mkdir(parents=True, exist_ok=True)
-    return fallback
+    from cgi_pipeline.core.run_archive import get_run_dir
+
+    run_dir = get_run_dir(task_id)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return run_dir
 
 
 def _render_segment(rc: dict, seg_idx: int, step_entries: list = None,
@@ -512,7 +502,12 @@ def execute(payload: dict) -> dict:
     source_path = params.get('source_path', '') or payload.get('source_path', '')
 
     audit_path = params.get('audit_path') or str(PROJECT_ROOT / 'audit' / f'{task_id}.json')
-    run_dir = _resolve_run_dir(task_id, params.get('run_dir', ''))
+    from cgi_pipeline.core.workspace import WorkspaceError
+
+    try:
+        run_dir = _resolve_run_dir(task_id, params.get('run_dir', ''))
+    except WorkspaceError as exc:
+        return make_receipt('write_task_report', 'BLOCKED', t0, error=str(exc), error_code=exc.code)
 
     entries = _read_audit(audit_path)
     # 任务级状态与耗时。

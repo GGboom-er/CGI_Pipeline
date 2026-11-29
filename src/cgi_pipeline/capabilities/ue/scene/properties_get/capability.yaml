@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: Invalid actor or editor property.}
 recovery: [Use object paths and valid editor property names.]
-help: {summary: Read UE actor editor properties., usage: "execute_api(ue.scene.properties.get, params={items})", scenario: Inspect explicit properties before edits., safety: Read-only and bounded.}
+help: {summary: Read UE actor editor properties., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Inspect explicit properties before edits., safety: Read-only and bounded.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor property query.}
 handler: cgi_pipeline.capabilities.ue.scene_core:get_properties
 implementation: {status: implemented}

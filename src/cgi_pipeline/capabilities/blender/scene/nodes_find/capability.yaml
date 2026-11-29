@@ -25,7 +25,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {BLENDER_SCENE_CORE_OPERATION_FAILED: Invalid query or Blender context.}
 recovery: [Correct the query or reduce max_items.]
-help: {summary: Find Blender objects by bounded name patterns and type., usage: "execute_api(blender.scene.nodes.find, params={patterns, node_type})", scenario: Discover scene objects before edits., safety: Read-only and bounded.}
+help: {summary: Find Blender objects by bounded name patterns and type., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Discover scene objects before edits., safety: Read-only and bounded.}
 tests: {contract: tests/test_blender_scene_core_apis.py}
 handler: cgi_pipeline.capabilities.blender.scene_core:find_nodes
 implementation: {status: implemented}

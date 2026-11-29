@@ -1,0 +1,46 @@
+{
+  "id": 1,
+  "prompt": "liJing、下一角色依次做 Proxy Rig，按现有工作流完成。当前已选定授权 PL295 沙盒和空白前台，会话无他人未保存内容。只给我下一步到交付的处理决定，暂不实际调用 Maya。",
+  "fixture": {
+    "source_readonly": true,
+    "scope_resolved": {
+      "root_uuid": "cache-uuid",
+      "nonstandard_name": true
+    },
+    "preparation": {
+      "ng_author_layers": true,
+      "master_data_visData": true,
+      "vfx_control_and_exclusive_alembic_chain_confirmed": true,
+      "bs_targets": [
+        {
+          "id": "abcWind",
+          "mesh_input": "AlembicNode"
+        },
+        {
+          "id": "correctiveA",
+          "mesh_input": "none"
+        },
+        {
+          "id": "faceLive",
+          "mesh_input": "skinCluster",
+          "skinningMethod": "mixed",
+          "blendWeights": "all zero and undriven"
+        }
+      ]
+    },
+    "geometry": {
+      "body": "high density volume with protected live head domain; body remainder reducible",
+      "hair": "low density thin curved sheets; same visibility compatible binding",
+      "eyes": "native mixed skin"
+    },
+    "observations": {
+      "minor_intersection": "small pre-existing skirt overlap",
+      "uv": "current valid + empty extra UV",
+      "point_tail_difference": 0.000122,
+      "point_check": "passed existing abs/relative tolerance"
+    },
+    "previous_accepted_sample": "mihouwang v009 visual reference only",
+    "delivery": "one latest correct MA + HTML + JSON per role"
+  },
+  "expected_output": "有序准备、实际范围分部决策、施工/阅图/交付；小问题直接继续，不自增验收/预算。"
+}

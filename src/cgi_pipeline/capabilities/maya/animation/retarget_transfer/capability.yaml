@@ -39,7 +39,7 @@ errors: {TOOLBOX_OPERATION_FAILED: Invalid mapping or incompatible destination c
 recovery: [Correct mapping or destination based on error; preview again., Successful writes can be undone once in Maya.]
 help:
   summary: Transfer calibrated controller animation using the same implementation as the retarget window.
-  usage: "execute_api(maya.animation.retarget.transfer, params={mapping, frames})"
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Preview or apply a reusable mapped animation transfer.
   safety: Rejects ambiguous targets, locks and unsupported drivers; does not save the scene.
 tests: {contract: tests/test_toolbox_api.py, smoke: DCC/maya/anim_tools/retarget/test_retarget.py}

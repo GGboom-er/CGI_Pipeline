@@ -27,7 +27,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {BLENDER_SCENE_CORE_OPERATION_FAILED: Invalid object mode or context.}
 recovery: [Correct object names or selection mode.]
-help: {summary: Set Blender selection without UI operators., usage: "execute_api(blender.scene.selection.set, params={nodes, mode, active})", scenario: Establish context for later operations., safety: Changes interactive selection only.}
+help: {summary: Set Blender selection without UI operators., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Establish context for later operations., safety: Changes interactive selection only.}
 tests: {contract: tests/test_blender_scene_core_apis.py}
 handler: cgi_pipeline.capabilities.blender.scene_core:set_selection
 implementation: {status: implemented}

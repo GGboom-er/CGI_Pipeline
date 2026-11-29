@@ -1,5 +1,5 @@
 api_id: ue.editor.action.invoke
-version: 1.0.1
+version: 1.2.0
 executor: ue
 capability: editor.automation
 operation: invoke
@@ -13,6 +13,7 @@ effects:
     be statically enumerated.
 execution_modes:
 - background
+- foreground
 surfaces:
 - service
 modes:
@@ -20,8 +21,12 @@ modes:
 inputs:
   port:
     type: integer
-    required: true
-    description: UE port returned by pipeline.session.discover.
+    default: 0
+    description: Existing UE bridge port. Zero selects the workspace-owned editor.
+  uproject:
+    type: string
+    default: ''
+    description: Writable working project to start automatically when no port is supplied.
   method:
     type: string
     required: true
@@ -35,7 +40,7 @@ inputs:
     default: 120
     description: WebSocket execution timeout in seconds.
 preconditions:
-- The target UE Editor is open with the canonical UE_MCP_Bridge plugin enabled.
+- The target project has a compatible UE_MCP_Bridge. Supply uproject to launch or reuse the workspace editor, or an existing port.
 - method and arguments match the upstream bridge contract for that editor version.
 idempotent: false
 outputs:
@@ -56,7 +61,7 @@ recovery:
 - Use pipeline.session.discover to verify the selected editor bridge.
 help:
   summary: Invoke one native UE_MCP_Bridge method through CGI's unified API catalog.
-  usage: execute_api(ue.editor.action.invoke, params={port, method, arguments})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Use for a known UE editor action, including bridge-only Blueprint and Sequencer operations.
   safety: May mutate the selected editor according to the native method.
 tests:

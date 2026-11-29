@@ -1,5 +1,5 @@
 api_id: maya.asset.maya_apply_materials
-version: 1.0.1
+version: 1.7.0
 name: maya_apply_materials_to_cache
 executor: maya
 capability: lookdev.material
@@ -29,6 +29,10 @@ inputs:
     type: string
     default: ''
     description: _materials.json 文件路径（必填）
+  animation_preview:
+    type: boolean
+    default: false
+    description: 动画视口使用原透明遮罩；场景含图片遮罩节点时启用 Depth Peeling，透明发光表面省略高光。
   target_group:
     type: string
     default: ''
@@ -36,6 +40,8 @@ inputs:
 preconditions:
 - 项目配置通过统一 config/{project}_config.json 接口加载。
 - 后台模式由 CGI Worker 打开或复用对应 DCC 场景。
+- 颜色反相按源 Factor 在输入色和反相色之间插值，可接入底色或遮罩表达式。
+- 标注为线性 sRGB 的常量颜色按 Maya 场景工作色域赋值。
 idempotent: false
 outputs:
   materials_path: 'Optional by action: materials path returned by the source implementation.'
@@ -79,9 +85,9 @@ recovery:
 - 读取 api_help 获取参数、前置条件和输出。
 - 失败时检查任务报告中的错误与恢复建议。
 help:
-  summary: 消费 blender_extract_materials 导出的 schema v3 Color/Alpha _materials.json，为 Maya 场景中的 mesh 按面新建共享 lambert 材质球并赋予。
-  usage: execute_api(maya.asset.maya_apply_materials, params={...})
-  scenario: 消费 blender_extract_materials 导出的 schema v3 Color/Alpha _materials.json，为 Maya 场景中的 mesh 按面新建共享 lambert 材质球并赋予。
+  summary: 消费 schema v3 的 Color、Alpha 和可选 Emission，按面赋予和重建可编辑的 Maya 材质网络。透明度与自发光同时由节点驱动时用 Standard Surface 的 opacity，贴图节点只引用现有文件。
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: 消费 blender_extract_materials 导出的 schema v3 Color/Alpha _materials.json，为 Maya 场景中的 mesh 按面赋予动画预览 lambert，每个分片直接连接具体图片，文件节点 UV Tiling Mode 为 Off，缺图面共用红色调试材质。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:
   contract: api.registry loads this manifest and api.runner validates its receipt.

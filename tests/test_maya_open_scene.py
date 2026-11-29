@@ -131,6 +131,7 @@ def test_force_false_does_not_discard_modified_scene(tmp_path, monkeypatch):
 
     assert receipt["status"] == "ERROR"
     assert receipt["error_code"] == "API_OPERATION_ERROR"
-    assert receipt["error"] == "Unsaved changes"
+    assert "unsaved changes" in receipt["error"].lower()
+    assert cmds.calls == []
     assert cmds.scene == "previous.ma"
     assert cmds.modified is True

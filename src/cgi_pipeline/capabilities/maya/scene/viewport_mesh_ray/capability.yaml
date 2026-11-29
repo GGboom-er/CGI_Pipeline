@@ -1,0 +1,84 @@
+api_id: maya.scene.viewport.mesh_ray
+version: 1.1.0
+name: Viewport mesh ray crossings
+executor: maya
+capability: scene.viewport
+operation: mesh_ray
+stages:
+- modeling
+- rigging
+targets:
+- viewport
+- mesh
+access: read
+effects:
+  scene_read: Reads camera-clipped crossings on a single explicitly named evaluated
+    polygon mesh; does not scan other mesh geometry.
+  host_state_write: Reuses ephemeral scene identity callbacks for before/after checks;
+    creates no scene nodes and leaves viewport and selection unchanged.
+execution_modes:
+- local
+- foreground
+surfaces:
+- maya
+- service
+modes:
+- inspect
+inputs:
+  panel:
+    type: string
+    required: true
+    description: Exact visible Maya modelPanel name.
+  mesh:
+    type: string
+    required: true
+    description: Exact long DAG mesh shape or transform with one non-intermediate
+      polygon mesh.
+  pixels:
+    type: array
+    required: true
+    description: 1..20 integer [x,y] indices in the current full native viewport image,
+      origin at top left.
+  expected_view:
+    type: object
+    description: Optional ordinary viewport capture observation to match current scene,
+      panel, dimensions, and camera.
+preconditions:
+- Maya GUI on the main thread with a shaded full-port modelPanel. Isolate select
+  supports a mesh, one of its ancestor transforms, or polygon faces on its exact
+  DAG instance. A target outside the isolate set is rejected.
+- Use pixel indices from the current native-size viewport capture.
+idempotent: true
+outputs:
+  mesh: Resolved exact target shape identity.
+  items: Per-pixel depth-ordered world crossings with face IDs; two_crossing_midpoint
+    is a geometric candidate only and is null unless exactly two crossings remain.
+  count: Number of requested pixels processed.
+  observation: Current ordinary viewport observation context.
+  isolate_set: Name of the isolate-select set used by this panel, or null on a normal view.
+statuses:
+- SUCCESS
+- ERROR
+errors:
+  MAYA_VIEWPORT_MESH_RAY_FAILED: Invalid pixel or mesh, changed view context, or unsupported
+    panel.
+recovery:
+- Capture a fresh current viewport and bind the exact target mesh.
+help:
+  summary: Return ordered surface crossings of one named mesh and an optional two-crossing
+    midpoint.
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: Turn a marked surface landmark into a depth candidate for FitSkeleton
+    placement; inspect neighboring topology and another view before committing a joint.
+  safety: Crossings only concern the requested mesh. They do not certify visible pixels,
+    closed volume membership, or an anatomical pivot.
+tests:
+  contract: tools/build_catalogs.py --check
+  smoke: Maya 2025 foreground on a marked mesh, with two crossings and a no-hit sample.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tools/build_catalogs.py
+handler: cgi_pipeline.capabilities.maya.scene_observation_ray:mesh_ray

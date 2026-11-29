@@ -44,6 +44,7 @@ def _dispatch_api(payload: dict):
             api_context = dict(payload.get('batch', [{}])[0].get('api_context') or {}) if payload.get('batch') else {}
             api_context.setdefault('execution_mode', 'background')
             api_context['cmds_module'] = cmds
+            api_context['retire_failed_native_test'] = True
             batch_result = execute_batch(payload.get('batch') or [], context=api_context,
                                          atomic=bool(payload.get('atomic', True)))
             _write_result(task_id, 'SUCCESS' if batch_result.get('status') == 'SUCCESS' else 'ERROR',
@@ -96,9 +97,11 @@ def _poll_loop():
         try:
             payload = IPC.claim()
             if payload is not None:
+                if payload.get('api_id') == '__READY__':
+                    _write_result(payload['task_id'], 'SUCCESS', os.getpid())
+                    continue
                 if payload.get('api_id') == '__DIE__':
-                    import os as _os
-                    _os._exit(0)
+                    return payload.get('task_id', 'shutdown')
                 if payload.get('api_id') == '__RELOAD__':
                     # 剔除第一方模块，下次 execute_api 重新 import 到新代码；
                     # maya.cmds 与当前场景是 Maya 自身状态，不受影响。
@@ -132,4 +135,9 @@ if __name__ == '__main__':
         return _original_file_cmd(*args, **kwargs)
     cmds.file = _safe_file_cmd
 
-    _poll_loop()
+    try:
+        shutdown_id = _poll_loop()
+    finally:
+        cmds.file = _original_file_cmd
+        maya.standalone.uninitialize()
+    _write_result(shutdown_id, 'SUCCESS', 'maya.standalone.uninitialize completed')

@@ -15,15 +15,8 @@ def _context(api_id: str) -> ApiContext:
 
 
 def test_only_generic_mcp_tools_are_public():
-    assert EXPOSED_TOOLS == {
-        "list_apis",
-        "api_help",
-        "execute_api",
-        "get_task_result",
-        "list_workflows",
-        "pipeline_execute_workflow",
-        "execute_batch",
-    }
+    assert {'invoke_editor', 'run_script', 'inspect_scene', 'edit_scene'} <= EXPOSED_TOOLS
+    assert not any(name.startswith('ue_') for name in EXPOSED_TOOLS)
 
 
 def test_native_ue_action_becomes_a_standard_api_receipt():

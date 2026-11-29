@@ -1,7 +1,7 @@
 # ── 导入 ABC 缓存 ──
 #
 # 将 Alembic (.abc) 文件导入 Maya 场景，执行：
-# 1. 可选新建空场景
+# 1. 校验输入文件
 # 2. 加载 AbcImport 插件
 # 3. 导入 ABC 文件
 # 4. 坐标系缩放对齐（默认 100x，Blender→Maya 适配）
@@ -10,7 +10,6 @@
 # 设计为链式执行的第一步，后续可接 assign_udim_materials → save_scene。
 
 import os
-import sys
 import time
 import traceback
 import maya.cmds as cmds
@@ -21,9 +20,8 @@ from cgi_pipeline.core.receipt import make_receipt, make_item
 def execute(payload: dict) -> dict:
     t0 = time.time()
     params = payload.get('parameters', {})
-    abc_path = params.get('abc_path', '') or payload.get('source_path', '')
+    abc_path = params.get('abc_path', '')
     scale_factor = float(params.get('scale_factor', 100.0))
-    new_scene = params.get('new_scene', True)
     abc_name = os.path.basename(abc_path) if abc_path else 'unknown'
 
     if not abc_path:
@@ -37,9 +35,6 @@ def execute(payload: dict) -> dict:
 
     cmds.undoInfo(openChunk=True, chunkName='maya_import_abc')
     try:
-        if new_scene:
-            cmds.file(new=True, force=True)
-
         try:
             cmds.loadPlugin('AbcImport', quiet=True)
         except Exception as e:
@@ -64,11 +59,9 @@ def execute(payload: dict) -> dict:
                                 summary_input=abc_name,
                                 error='ABC 导入后未检测到任何新增的顶层节点')
 
-        root = top_nodes[0]
-
         if scale_factor and scale_factor != 1.0:
             t_scale = time.time()
-            transforms = cmds.ls(root, dag=True, type='transform', long=True) or []
+            transforms = cmds.ls(top_nodes, dag=True, type='transform', long=True) or []
             for t in transforms:
                 name = t.split('|')[-1]
                 for attr, expected in [
@@ -83,19 +76,20 @@ def execute(payload: dict) -> dict:
                     except Exception as e:
                         warnings.append(f"[{name}] 读取 {attr} 失败: {e}")
 
-            cmds.setAttr(f"{root}.sx", scale_factor)
-            cmds.setAttr(f"{root}.sy", scale_factor)
-            cmds.setAttr(f"{root}.sz", scale_factor)
-            cmds.makeIdentity(root, apply=True, scale=True, normal=False, preserveNormals=True)
+            for root in top_nodes:
+                cmds.setAttr(f"{root}.sx", scale_factor)
+                cmds.setAttr(f"{root}.sy", scale_factor)
+                cmds.setAttr(f"{root}.sz", scale_factor)
+                cmds.makeIdentity(root, apply=True, scale=True, normal=False, preserveNormals=True)
             scale_sec = time.time() - t_scale
 
-        meshes = cmds.ls(root, dag=True, type='mesh', long=True) or []
+        meshes = cmds.ls(top_nodes, dag=True, type='mesh', long=True) or []
 
         items = [
             make_item(name='ABC 导入', detail=f'{len(meshes)} 个 mesh', elapsed_min=round(import_sec / 60, 4)),
         ]
         if scale_factor and scale_factor != 1.0:
-            items.append(make_item(name=f'缩放 {scale_factor}x + Freeze', detail=root.split("|")[-1], elapsed_min=round(scale_sec / 60, 4)))
+            items.append(make_item(name=f'缩放 {scale_factor}x + Freeze', detail=", ".join(top_nodes), elapsed_min=round(scale_sec / 60, 4)))
         for n in top_nodes:
             items.append(make_item(name=n.split('|')[-1], detail='顶层节点'))
         if warnings:

@@ -132,7 +132,8 @@ def _start_rpyc_server(port=18812, log_level=logging.WARNING):
 
     server = _SilentThreadedServer(
         _GracefulClassicService, 
-        port=port, 
+        hostname='127.0.0.1',
+        port=port,
         logger=logger,
         protocol_config={
             'allow_all_attrs': True, 

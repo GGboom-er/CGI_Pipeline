@@ -59,7 +59,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 在指定 Maya 执行上下文运行 Python；context 提供本调用沙盒等元数据，result 作为 output.result 返回。不自动保存场景。
-  usage: execute_api(maya.asset.exec_code, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 在当前 Maya 会话中执行任意 Python 代码并返回结果。代码中将结果赋值给 result 变量即可。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

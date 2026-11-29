@@ -16,11 +16,12 @@ _TEXT_CAP = 500
 _LIST_CAP = 20
 
 # Identity, outcome and linkage first; later keys are dropped first when the budget is tight.
-_ESSENTIAL = ('catalog_version', 'task_id', 'api_id', 'workflow_id', 'status', 'worker_status',
+_ESSENTIAL = ('catalog_version', 'task_id', 'api_id', 'workflow_id', 'status', 'worker_status', 'operation_title', 'display',
               'terminal', 'error_code', 'error_type', 'error', 'recovery_hint', 'message',
-              'failed_index', 'failed_segment', 'submitted')
+              'failed_index', 'failed_segment', 'submitted', 'dispatched', 'service', 'operation_key',
+              'operation_service', 'business_status', 'observed_status', 'next_call', 'recovery_source', 'host_command_published')
 _LINKS = ('workspace_id', 'business_task_id', 'run_dir', 'report_path', 'workspace_report_path',
-          'operation_dir', 'audit_path', 'manifest_path')
+          'operation_dir', 'audit_path', 'manifest_path', 'canonical_result_path')
 # Business outcome fields: kept verbatim when they fit, otherwise replaced by their shape.
 _RESULTS = ('effective_parameters', 'save_requested', 'result_saved', 'saved_results', 'batch', 'outputs')
 _OPTIONAL = ('step_checklist', 'scene_session', 'runtime', 'post_compare', 'timings_ms', 'step',
@@ -140,4 +141,9 @@ def project_result(result: dict, detail: bool = False) -> dict:
             view['receipt']['output'] = _shape(result['receipt'].get('output'))
         elif key in view:
             view[key] = _shape(view[key])
+    if _size(view) > SUMMARY_LIMIT_BYTES and isinstance(view.get('display'), dict):
+        display = {**view['display'], 'evidence': list(view['display']['evidence'])}
+        view['display'] = display
+        while display['evidence'] and _size(view) > SUMMARY_LIMIT_BYTES:
+            display['evidence'].pop()
     return view

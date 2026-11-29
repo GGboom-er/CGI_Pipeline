@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {MAYA_BATCH_OPERATION_FAILED: Invalid plug query or Maya context.}
 recovery: [Correct the plug list or reduce max_items.]
-help: {summary: Read many Maya attributes in one call., usage: "execute_api(maya.scene.attributes.get_many, params={items})", scenario: Sample MFace controller and DG values., safety: Read-only and bounded.}
+help: {summary: Read many Maya attributes in one call., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Sample MFace controller and DG values., safety: Read-only and bounded.}
 tests: {contract: tests/test_scene_batch_apis.py, smoke: Foreground Maya attribute query.}
 implementation: {status: implemented, module: maya.scene_batch:get_attributes_many}
 verification: {level: contract_tested, evidence: [tests/test_scene_batch_apis.py]}

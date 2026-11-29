@@ -1,0 +1,65 @@
+api_id: blender.asset.blender_open_scene
+version: 1.0.0
+name: blender_open_scene
+executor: blender
+capability: scene.file
+operation: open
+stages:
+- modeling
+- lookdev
+targets:
+- scene_file
+access: write
+effects:
+  file_read: Reads the requested native Blender scene as an input.
+  file_write: Stages a copy and records source provenance in the bound CGI workspace.
+  scene_write: Opens the staged copy in the selected verified startup or clean Blender session.
+  host_state_write: Changes the currently open scene identity.
+execution_modes:
+- background
+surfaces:
+- blender
+- service
+modes:
+- apply
+inputs:
+  file_path:
+    type: string
+    required: true
+    description: 要打开的 .blend 绝对路径。正式文件以只读输入暂存到已绑定工作区。
+preconditions:
+- 需要已绑定工作区的驻留 Blender 会话。
+- 支持经 Blender 宿主确认的全新启动场景；其他场景无法确认干净时拒绝打开。
+idempotent: false
+outputs:
+  scene: Blender 读回的工作区场景绝对路径。
+  source: 含原始文件路径 origin 的输入来源。
+  native_dirty: Blender 后台进程读回的原生改动标志。
+  clean_state: 原生标志为真时返回 UNKNOWN，后台标志可能在全新打开后仍为真。
+  summary: 开场结果。
+statuses:
+- SUCCESS
+- ERROR
+- BLOCKED
+- TIMEOUT
+- CANCELLED
+errors:
+  API_OPERATION_ERROR: 无法暂存输入或 Blender 没有成功打开预期工作区文件。
+recovery:
+- 确认会话仍属当前工作区，再核对打开回执和场景路径。
+- 当前场景无法确认干净时，继续原会话或另启工作区会话。
+help:
+  summary: 在已绑定的 Blender 会话中打开指定 .blend 的工作区副本。
+  usage: 通过 open_scene 传入驻留 Blender session_id 和 file_path。
+  scenario: 打开正式 Blender 输入，并在同一会话内续做导出、取材质或其他操作。
+  safety: 正式输入只读；仅打开工作区内副本；拒绝替换未保存场景。
+tests:
+  contract: API 目录和 open_scene 路由绑定到同一 Blender 会话。
+  smoke: tests/test_blender_open_scene.py
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_blender_open_scene.py
+handler: cgi_pipeline.capabilities.blender.asset.blender_open_scene.adapter:execute

@@ -109,7 +109,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 从旧 Rig 读取 Skin，按连通组件归属和 Maya 原生局部复制生成目标权重；不唯一时拒绝猜测。
-  usage: execute_api(maya.rig.maya_deformation_inherit_skin, params={reference_rig_path, reference_group, target_group, mode, apply_scope, output_path, info_dir, max_influences, owner_map, influence_map})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 先 diagnose_only 产出 ownership 与置信度诊断，再由显式 apply_skin 写入沙盒副本。
   safety: source 与 reference 只读；整批变更在一个 undo chunk 内，临时引用和 proxy 必须清零，apply_skin 只写新的任务沙盒场景。
 tests:

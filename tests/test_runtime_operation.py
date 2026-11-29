@@ -459,3 +459,13 @@ def test_same_id_foreign_cached_receipt_never_authorizes_restore_or_pending_clea
     response = operation.wrap(lambda *args: pytest.fail('Foreign cache cannot execute.'))(None, operation.payload)
     assert response['status'] == 'BLOCKED' and response['error_code'] == 'RUNTIME_RESULT_INVALID'
     assert (selected['state'].read_bytes(), selected['result'].read_bytes(), operation.pool.path.read_bytes()) == before
+
+
+@pytest.mark.parametrize('token', [None, 'older-worker'])
+def test_broker_delivery_rejects_unknown_or_mismatched_version_before_execution(operation, token):
+    request = SimpleNamespace(is_eager=False, delivery_info={'routing_key': 'slot'})
+    payload = dict(operation.payload, runtime_version=token)
+    guarded = operation.wrap(lambda *_: pytest.fail('a refused delivery entered the DCC'))
+    result = guarded(SimpleNamespace(request=request), payload)
+    assert result['status'] == 'BLOCKED'
+    assert result['error_code'] == 'WORKER_VERSION_MISMATCH'

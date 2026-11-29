@@ -1,31 +1,25 @@
-# CGI Pipeline 一键部署与启动指南
+# CGI Pipeline 新机器部署
 
-不管您是新加入了团队，换了工位，还是重装了系统。只要按照以下极简 3 步，即可在 5 分钟内在新机器上启动整套管线架构。
+换机器或重装系统时按下面四步装好；运行和调用细节以 [README](README.md)「快速使用」为准，本文不重复。
 
----
+## 1. 前置
 
-## 前置准备
+- CGI 源码仓单独检出。Brain 工作区使用其工具目录登记的维护位置。
+- 使用带项目依赖的 Python 3.11。现有 Notes 安装沿 `ai/scripts/brain_env.json` 取共享环境。
+- Autodesk Maya 2025（Python 3.11 / PySide6）。
+- Redis 不用单独装：服务管理器按需拉起 Notes 受管的 `Tools/_managed/redis`。
 
-1. **Miniconda / Anaconda**；CGI 使用 Notes 受管 Python 3.11 运行时：`Y:/GGbommer/scripts/.conda_envs/brain`。
-2. 已安装 **Autodesk Maya 2025**（Python 3.11 / PySide6）。
-3. *无需额外安装 Redis；Notes 已统一管理唯一的 CGI Redis 运行时。*
+## 2. 准备 Python 环境
 
----
+在仓库根运行 `bin\setup.bat`：按 `environment.yml` 创建或更新上述共享 prefix，并在缺少 `.env` 时从 `.env.example` 复制一份。
 
-## 一键傻瓜式部署
+## 3. 接入 AI 客户端
 
-为了省去手动寻找 Maya 路径和安装依赖的折磨，我们提供了自动化部署脚本。有两种方式供您选择：
+仓库根 `.mcp.json` 提供本机 HTTP 的客户端声明。使用独占 STDIO 时，让宿主用已安装 CGI 的 Python 执行 `-m cgi_pipeline.server.server`。冻结部署由自己的宿主声明选择入口与数据目录。
 
-### 方式一：Conda 部署（推荐标准流程）
-在根目录下运行 `bin\setup.bat`。该脚本将自动：
-- 在 `Y:/GGbommer/scripts/.conda_envs/brain` 创建/更新共享大脑 Python 基座。
-- 安装所有必要依赖。
-- 生成 `.env` 配置文件模板。
+本地源码 HTTP 可用 `bin/manage_mcp_http.ps1 -Action start -Port 8000 -PythonPath <python.exe 的绝对路径>`。地址为 `http://127.0.0.1:8000/mcp`，仅监听本机。管理器只在端口、PID、创建时间、命令行、仓库路径和 Python 全部匹配时接管该进程。
 
-### 启动脚本
-`deploy/install_and_run.ps1` 只接受上述 Notes 受管 Python 3.11 prefix，不读取用户目录或当前激活环境；缺少该环境时先运行 `bin\setup.bat`。
-
-### Maya 宿主 SDK
+## 4. Maya 宿主 SDK
 
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File deploy/maya/install.ps1 Install
@@ -35,18 +29,9 @@ $env:MAYA_MODULE_PATH = [Environment]::GetEnvironmentVariable('MAYA_MODULE_PATH'
 
 安装器只管理用户级 `MAYA_MODULE_PATH` 中的 CGI module 目录，不写全局 `PYTHONPATH`。安装后重启 Maya；doctor 应返回 `status=PASS`。
 
-HTTP 服务入口在仓库内移动后，使用 `bin/manage_mcp_http.ps1 restart` 接管并切换。管理器只在端口、PID、创建时间、命令行、仓库路径和规范 Python 全部匹配时替换原入口；普通 `stop` 仍拒绝路径不匹配的进程。
+前台调用（`execution_mode="foreground"`）要 Maya 里开着 commandPort。`deploy/userSetup.py` 在 Maya 启动时从 7001–7010 里挑一个空闲端口打开；安装器不会替你放它，要把它放进 Maya 的 scripts 目录，或在已有的 `userSetup.py` 里调用它。CGI 扫本机 7001–7020 找活着的 Maya，范围用 `MAYA_FOREGROUND_PORT_START`/`MAYA_FOREGROUND_PORT_END` 改，范围外的端口写进 `MAYA_FOREGROUND_PORTS`。
 
----
+## 检查
 
-## 检查是否成功
-
-部署脚本运行完毕后，只要您的终端出现：
-`[cgi_pipeline_mcp] Streamable HTTP on http://127.0.0.1:8000/mcp`
-即代表一切就绪。
-
-您可以直接让 AI 连接这个 MCP 端口，或者打开浏览器访问您的 Dashboard 开始进行自动化资产处理了！
-
-> **故障排查**：
-> - 如果终端提示 `Redis connection error`，请检查您的 Redis 守护进程是否在 `localhost:6379` 运行。
-> - 如果 AI Agent 无法调用 Maya API，请检查生成的 `.env` 文件里的 `MAYA_LOCATION` 是否指向了正确的 Maya 根目录，并先用 `list_apis` / `api_help` 确认入口与参数。
+- 在 AI 客户端调 `list_apis` 能列出 API 目录，即接入成功；本地也可用共享 Python 运行 `-m cgi_pipeline.cli list-apis`。
+- 服务、驻留通道和进程健康用 API `pipeline.runtime.status` 查看。

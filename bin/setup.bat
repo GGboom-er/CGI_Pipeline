@@ -42,8 +42,6 @@ echo.
 echo [STEP 2] 创建运行时目录结构...
 if not exist "ipc\cmd" mkdir "ipc\cmd"
 if not exist "ipc\result" mkdir "ipc\result"
-if not exist "sandbox" mkdir "sandbox"
-if not exist "publish" mkdir "publish"
 if not exist "audit" mkdir "audit"
 echo [PASS] 目录结构就绪
 
@@ -71,12 +69,10 @@ echo ============================================
 echo   部署完成！
 echo   请确认以下事项：
 echo   1. 编辑 .env 中的路径配置
-echo   2. 安装并启动 Memurai (Redis)
-echo   3. 确认 Maya 2025 已安装
+echo   2. 确认 Maya 2025 已安装（Redis 由服务管理器按需拉起，不用另装）
 echo.
-echo   启动命令：
-echo   set PYTHONPATH=%PROJECT_ROOT%\src
-echo   "%CGI_ENV%\python.exe" -m cgi_pipeline.server.server --http
+echo   AI 客户端按 .mcp.json 的 STDIO 入口自行启动服务，见 DEPLOYMENT.md；
+echo   需要 HTTP 入口时：bin\manage_mcp_http.ps1 -Action restart -Port 8000
 echo ============================================
 popd
 pause

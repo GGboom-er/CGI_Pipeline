@@ -5,7 +5,7 @@ import pytest
 from unittest.mock import patch
 
 from cgi_pipeline.server import internals
-from cgi_pipeline.core import tasks
+from cgi_pipeline.core import runtime_version, tasks
 from cgi_pipeline.core.tasks import _receipt_output, _step_executor, _step_id
 from test_workspace import root
 
@@ -23,6 +23,7 @@ def test_api_background_reuses_worker_task_and_api_payload(tmp_path, root):
     celery = _FakeCelery()
     with patch.object(internals, "AUDIT_DIR", tmp_path), \
          patch.object(internals, "_ensure_worker", return_value=(True, "ok")), \
+         patch.object(runtime_version, "worker_version", return_value={"pid": 4242, "version": runtime_version.LOADED_VERSION}), \
          patch("cgi_pipeline.core.service_manager.start_redis", return_value=True), \
          patch("cgi_pipeline.core.service_manager.get_celery_app", return_value=celery):
         result = internals._submit_api_to_celery(
@@ -36,7 +37,7 @@ def test_api_background_reuses_worker_task_and_api_payload(tmp_path, root):
             },
         )
 
-    assert result["status"] == "SUBMITTED"
+    assert result["status"] == "SUBMITTED", result
     assert result["api_id"] == "maya.rig.reference.update"
     args, kwargs = celery.calls[0]
     assert args[0] == "cgi_pipeline.core.tasks.execute_api_operation"

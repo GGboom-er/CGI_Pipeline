@@ -51,7 +51,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 对 cache/geo 组内所有 mesh 执行 polyNormal conform（normalMode=2, userNormalMode=0, ch=0），统一法线方向并清除顶点局部空间的 pnts 偏移值。
-  usage: execute_api(maya.asset.maya_conform_normals, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 对 cache/geo 组内所有 mesh 执行 polyNormal conform（normalMode=2, userNormalMode=0, ch=0），统一法线方向并清除顶点局部空间的 pnts 偏移值。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

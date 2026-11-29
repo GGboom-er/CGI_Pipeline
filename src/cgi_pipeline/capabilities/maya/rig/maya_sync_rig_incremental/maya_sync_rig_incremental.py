@@ -153,10 +153,13 @@ def _classify_layer_depth(points, normals, mesh_ray, face_source_ids, num_source
 
 
 
-def _add_prefix_recursive(node, prefix=RIG_PREFIX):
+def _add_prefix_recursive(node, prefix=RIG_PREFIX, *, keep_groups=False):
     children = cmds.listRelatives(node, children=True, fullPath=True) or []
     for child in children:
-        _add_prefix_recursive(child, prefix)
+        _add_prefix_recursive(child, prefix, keep_groups=keep_groups)
+    if keep_groups and cmds.objectType(node, isAType="transform"):
+        if not cmds.listRelatives(node, shapes=True, type="mesh"):
+            return
     short = node.split("|")[-1]
     if not short.startswith(prefix):
         cmds.rename(node, prefix + short)
@@ -264,7 +267,7 @@ def _find_skin_cluster(dag_shape_or_transform):
             pass
     return None, None
 
-def _collect_rig_scene_info(cache_group=None):
+def _collect_rig_scene_info(cache_group=None, *, require_orig=None):
     """采集已加 RIG_ 前缀的 rig 场景信息（含 meshes 与 nonrig_meshes）。"""
     from cgi_pipeline.hosts.maya.asset_info_collector import collect_scene_info
 
@@ -273,6 +276,7 @@ def _collect_rig_scene_info(cache_group=None):
         rig_cache_group,
         include_topology=True,
         precision=4,
+        require_orig=require_orig,
     )
 
 def _collect_rig_meshes(cache_group=None):
@@ -361,8 +365,15 @@ from cgi_pipeline.capabilities.maya.asset.maya_build_mesh_from_abc.maya_build_me
     create_mesh as _create_mesh_from_abc,
 )
 
+def _display_layer(node):
+    plug = cmds.connectionInfo(node + '.drawOverride', sourceFromDestination=True)
+    if plug and not plug.startswith('defaultLayer.') and cmds.nodeType(plug.split('.', 1)[0]) == 'displayLayer':
+        return plug.split('.', 1)[0]
+    return None
+
+
 def _assign_to_layer(layer_name, nodes, reference_nodes=None, group_id=None,
-                     action=None, reason=None, color=None):
+                     action=None, reason=None, color=None, preserve_existing_display=False):
     """建或复用 layer，写入 nodes。可选给 reference_nodes 单独标 displayType=Reference。
 
     给 layer 挂 extra attribute：group_id / action / reason，便于 Attribute Editor 一览。
@@ -370,6 +381,11 @@ def _assign_to_layer(layer_name, nodes, reference_nodes=None, group_id=None,
     """
     valid = [n for n in nodes if cmds.objExists(n)]
     ref_valid = [n for n in (reference_nodes or []) if cmds.objExists(n)]
+    if preserve_existing_display:
+        valid = [n for n in valid if not _display_layer(n)]
+        ref_valid = [n for n in ref_valid if not _display_layer(n)
+                     and not cmds.getAttr(n + '.overrideEnabled')
+                     and not cmds.connectionInfo(n + '.overrideEnabled', sourceFromDestination=True)]
     if not valid and not ref_valid:
         return
     layer_name = _safe_maya_node_name(layer_name, fallback=group_id or "sync_layer")
@@ -718,7 +734,18 @@ def _can_copy_target_mesh_data(mesh_fn, abc_entry):
     return True
 
 
-def _preflight_sync_geometry(tex_info, report, cache_group, rig_prefix):
+def _cache_group_display(cache_root, groups=None):
+    from cgi_pipeline.capabilities.maya.display_inheritance import display_state
+
+    if groups is None:
+        groups = [cache_root, *(cmds.listRelatives(cache_root, allDescendents=True, fullPath=True,
+                                                 type='transform') or [])]
+        groups = [node for node in groups if not cmds.listRelatives(node, shapes=True, type='mesh')]
+    return {node: (cmds.ls(node, uuid=True)[0], display_state(cmds, node), _display_layer(node))
+            for node in groups if cmds.objExists(node)}
+
+
+def _preflight_sync_geometry(tex_info, report, cache_group, rig_prefix, *, preserve_display=False):
     """Validate source and every planned injection target before unlocking/renaming."""
     from cgi_pipeline.core.asset_info_schema import _normalize_dag
     from cgi_pipeline.hosts.maya.asset_info_collector import get_deform_input, resolve_cache_group
@@ -740,6 +767,31 @@ def _preflight_sync_geometry(tex_info, report, cache_group, rig_prefix):
     # custom prefix a zero-tweak static visible shape can reach direct injection.
     excludes_static = 'RIG_' in cache_parent + '|' + prefixed_leaf
 
+    from functools import lru_cache
+    from cgi_pipeline.capabilities.maya.display_inheritance import display_state
+
+    @lru_cache(maxsize=None)
+    def controlled(node):
+        if not cmds.objExists(node):
+            return False
+        if _display_layer(node):
+            return True
+        for attr, state in display_state(cmds, node).items():
+            if state['inputs']:
+                return True
+            default = cmds.attributeQuery(attr, node=node, listDefault=True) or []
+            if len(default) == 1 and state['value'] != default[0]:
+                return True
+        return False
+
+    def controlled_parents(path):
+        parents = []
+        while path.startswith(cache_node + '|'):
+            if controlled(path):
+                parents.append(path)
+            path = path.rpartition('|')[0]
+        return parents
+
     def normalized(path):
         parts = [part[len(rig_prefix):] if part.startswith(rig_prefix) else part
                  for part in path.strip('|').split('|')]
@@ -760,7 +812,23 @@ def _preflight_sync_geometry(tex_info, report, cache_group, rig_prefix):
         if any(path not in source_meshes for path in source_paths):
             raise ValueError(f"compare source not found: group={group['group_id']}")
         targets = [resolve(path) for path in target_paths]
-        if group['action'] not in ('IDENTICAL', 'ORIG_INJECT') or len(source_paths) != 1 or len(targets) != 1:
+        single_pair = group['action'] in ('IDENTICAL', 'ORIG_INJECT') and len(source_paths) == len(targets) == 1
+        if preserve_display:
+            for target in targets:
+                transform = target.rpartition('|')[0]
+                parent = transform.rpartition('|')[0]
+                reused = (single_pair and
+                          scene_info['meshes'].get(target, {}).get('vertices') ==
+                          source_meshes[source_paths[0]]['vertices'] and
+                          (not excludes_static or get_deform_input(transform)[1]))
+                for source in source_paths:
+                    _, group_parts = _get_target_name_and_parent(source)
+                    new_parent = '|'.join([cache_node, *_extract_relative_group_parts(group_parts)])
+                    if parent != new_parent and controlled_parents(parent) != controlled_parents(new_parent):
+                        raise ValueError(f'显隐控制层级变化，需确认对应：{target} → {source}')
+                    if not reused and (controlled(transform) or controlled(target)):
+                        raise ValueError(f'重建网格含叶节点显隐控制，需确认继承：{target} → {source}')
+        if not single_pair:
             continue
         target = targets[0]
         transform = (cmds.listRelatives(target, parent=True, fullPath=True) or [None])[0]
@@ -1003,6 +1071,7 @@ def execute(payload: dict) -> dict:
     compare_result_value = sync_inputs.compare_result_data or compare_result_path
     cache_group = sync_inputs.cache_group
     rig_path = sync_inputs.rig_path
+    preserve_display = payload.get("parameters", {}).get("preserve_display", False)
 
     # ── 加载项目 profile（所有算法阈值） ──
     project = sync_inputs.project or _infer_project_from_path(rig_path)
@@ -1048,7 +1117,10 @@ def execute(payload: dict) -> dict:
         return _sync_receipt("ERROR", t0, "source_load", error=f"读取源数据失败: {e}")
 
     try:
-        _preflight_sync_geometry(tex_info, external_report, cache_group, rig_prefix)
+        if preserve_display:
+            _preflight_sync_geometry(tex_info, external_report, cache_group, rig_prefix, preserve_display=True)
+        else:
+            _preflight_sync_geometry(tex_info, external_report, cache_group, rig_prefix)
     except Exception as e:
         return _sync_receipt(
             "ERROR", t0, "geometry_preflight", error=str(e), items=items,
@@ -1088,13 +1160,22 @@ def execute(payload: dict) -> dict:
             )
 
         cache_leaf = cache_node.strip("|").split("|")[-1]
-        rig_cache_group = cache_leaf if cache_leaf.startswith(rig_prefix) else rig_prefix + cache_leaf
+        prefixed_cache = cache_leaf if cache_leaf.startswith(rig_prefix) else rig_prefix + cache_leaf
+        rig_cache_group = cache_leaf if preserve_display else prefixed_cache
         _plog(f"Phase1 start: _add_prefix_recursive on {cache_node}")
-        _add_prefix_recursive(cache_node, rig_prefix)
+        if preserve_display:
+            original_groups = _cache_group_display(cache_node)
+            _add_prefix_recursive(cache_node, rig_prefix, keep_groups=True)
+        else:
+            _add_prefix_recursive(cache_node, rig_prefix)
         _plog("Phase1 done: prefix added")
 
         _plog("Phase2: _collect_rig_scene_info start")
-        rig_scene_info = _collect_rig_scene_info(rig_cache_group)
+        if preserve_display:
+            would_require_orig = 'RIG_' in cache_node.rpartition('|')[0] + '|' + prefixed_cache
+            rig_scene_info = _collect_rig_scene_info(cache_node, require_orig=would_require_orig)
+        else:
+            rig_scene_info = _collect_rig_scene_info(rig_cache_group)
         rig_meshes = rig_scene_info.get("meshes", {})
         nonrig_meshes = rig_scene_info.get("nonrig_meshes", [])
         _plog(f"Phase2: rig_meshes collected, n={len(rig_meshes)}, nonrig_meshes={len(nonrig_meshes)}")
@@ -1538,6 +1619,7 @@ def execute(payload: dict) -> dict:
                 lname, abc_nodes_rec,
                 reference_nodes=rig_nodes_rec,
                 group_id=gid, action=rec.get("action"), reason=rec.get("reason"),
+                preserve_existing_display=preserve_display,
             )
             n_group_layers += 1
 
@@ -1549,7 +1631,8 @@ def execute(payload: dict) -> dict:
             _assign_to_layer("_target_only", [],
                              reference_nodes=list(set(target_only_rig_nodes)),
                              group_id="_target_only", action="TARGET_ONLY",
-                             reason="rig 独有（abc 侧已无对应）")
+                             reason="rig 独有（abc 侧已无对应）",
+                             preserve_existing_display=preserve_display)
 
         # ── 构建无变形 layer（用户指示：未蒙皮部件构建没有变形的 layer 放置以便查看）──
         nonrig_transforms = []
@@ -1569,6 +1652,7 @@ def execute(payload: dict) -> dict:
                 group_id="_no_deform",
                 action="NO_DEFORM",
                 reason="rig未蒙皮/无变形件（独立放置以便查看）",
+                preserve_existing_display=preserve_display,
             )
             items.append(make_item(
                 "Layer:_no_deform",
@@ -1576,13 +1660,13 @@ def execute(payload: dict) -> dict:
             ))
 
         # ── 清理 RIG_ 前缀残留空组（被搬走后可能留空的中间层级）──
-        for rc in cmds.ls(rig_cache_group, long=True, type="transform") or []:
+        for rc in ([] if preserve_display else (cmds.ls(rig_cache_group, long=True, type="transform") or [])):
             if cmds.objExists(rc) and rc != cache_node:
                 live = [m for m in (cmds.listRelatives(rc, allDescendents=True, type="mesh", fullPath=True) or [])
                         if not cmds.getAttr(m + ".intermediateObject")]
                 if not live:
                     cmds.delete(rc)
-        if cache_node and cmds.objExists(cache_node):
+        if not preserve_display and cache_node and cmds.objExists(cache_node):
             for node in (cmds.listRelatives(cache_node, allDescendents=True, type="transform", fullPath=True) or []):
                 if cmds.objExists(node) and node.split("|")[-1].startswith(rig_prefix):
                     live = [m for m in (cmds.listRelatives(node, allDescendents=True, type="mesh", fullPath=True) or [])
@@ -1602,6 +1686,14 @@ def execute(payload: dict) -> dict:
 
         # Report only this operation's injected Orig cleanup; never sweep visible
         # shapes or unrelated RIG remnants under a guessed geometry-root name.
+        if preserve_display:
+            saved_groups = _cache_group_display(cache_node, original_groups)
+            changed = [path for path, state in original_groups.items() if saved_groups.get(path) != state]
+            if changed:
+                raise RuntimeError('Cache 分组显隐读回不一致：' + ', '.join(changed[:20]))
+            sync_output_details['display_preservation'] = {'cache_root': cache_node,
+                                                          'retained_group_count': len(saved_groups)}
+            items.append(make_item('Cache 显隐', f'保留并读回原 Cache 分组 {len(saved_groups)} 个：{cache_node}'))
         sync_output_details['orig_tweak_cleanup'] = {
             'shapes': orig_cleanup_records,
             'vertex_count': sum(record['vertices'] for record in orig_cleanup_records),

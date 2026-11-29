@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: "Invalid actor, property, or value."}
 recovery: [Use valid editor property names and values; undo if needed.]
-help: {summary: Set UE actor editor properties., usage: "execute_api(ue.scene.properties.set_many, params={items})", scenario: Apply bounded typed property changes., safety: Undoable editor write.}
+help: {summary: Set UE actor editor properties., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Apply bounded typed property changes., safety: Undoable editor write.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor property set and undo.}
 handler: cgi_pipeline.capabilities.ue.scene_core:set_properties_many
 implementation: {status: implemented}

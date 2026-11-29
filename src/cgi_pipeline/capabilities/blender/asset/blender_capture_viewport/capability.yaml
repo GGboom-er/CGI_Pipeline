@@ -59,7 +59,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 获取 Blender 当前活动视口或后台渲染截图，并保存为 PNG。
-  usage: execute_api(blender.asset.blender_capture_viewport, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 获取 Blender 当前活动视口或后台渲染截图，并保存为 PNG。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

@@ -1,4 +1,4 @@
-"""Copy only schema v3 Color/Alpha files and rewrite a separate material JSON."""
+"""Copy existing schema v3 material inputs and rewrite a separate JSON."""
 
 import filecmp
 import hashlib
@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from cgi_pipeline.capabilities.pipeline.pipeline.copy_files.copy_files import execute as copy_files
+from cgi_pipeline.core.material_semantics import missing_texture_channel
 from cgi_pipeline.core.path_guard import is_protected_path
 from cgi_pipeline.core.receipt import make_item, make_receipt
 
@@ -27,7 +28,7 @@ def _allow_output(path, run_dir):
         raise PermissionError(f"输出必须位于当前任务沙盒且不在受保护区域: {path}")
 
 
-def _references(raw):
+def _references(raw, warnings=None):
     if not isinstance(raw, dict) or raw.get("schema_version") != 3:
         raise ValueError("只支持 blender_extract_materials schema v3")
     materials = raw.get("materials")
@@ -37,14 +38,27 @@ def _references(raw):
     for name, material in materials.items():
         if not isinstance(material, dict):
             raise ValueError(f"材质 {name!r} 必须为对象")
-        for channel, allowed in (("color", {"solid", "texture"}), ("alpha", {"value", "texture"})):
+        channels = [("color", {"solid", "texture", "graph"}), ("alpha", {"value", "texture", "graph"})]
+        if 'emission' in material:
+            channels.append(('emission', {'solid', 'texture', 'graph'}))
+        for channel, allowed in channels:
             info = material.get(channel, {"type": "value", "value": 1.0} if channel == "alpha" else {})
             if not isinstance(info, dict) or info.get("type") not in allowed:
                 raise ValueError(f"材质 {name!r} 的 {channel} 类型无效")
-            if info["type"] == "texture":
+            entries = [(material,channel)]
+            if info["type"] == "graph":
+                entries = [(node,"texture") for node in info["nodes"].values() if "texture" in node]
+            for parent, key in entries:
+                info = parent.get(key,{})
+                if info.get("type") != "texture":
+                    continue
                 source = _path(info.get("path"), f"{name}.{channel}.path")
                 if not source.is_file():
-                    raise ValueError(f"引用的贴图不存在或不是文件: {source}")
+                    if warnings is None or info.get('baked_uv') or channel == 'emission':
+                        raise ValueError(f"引用的贴图不存在或不是文件: {source}")
+                    warnings.append(f"{name} / {channel} 缺贴图: {source}")
+                    parent[key] = missing_texture_channel(channel)
+                    continue
                 references.append((info, source))
     return references
 
@@ -64,7 +78,8 @@ def execute(payload):
         if output_path == input_path:
             raise ValueError("output_path 不得覆盖输入材质 JSON")
         raw = json.loads(input_path.read_text(encoding="utf-8"))
-        references = _references(raw)
+        warnings = []
+        references = _references(raw, warnings)
         sources = {_key(source): source for _, source in references}
         basenames = {}
         for key, source in sources.items():
@@ -108,11 +123,12 @@ def execute(payload):
             "package_textures", "SUCCESS", started,
             summary_input=input_path.name, summary_action=f"→ {texture_dir}",
             summary_count=len(sources), summary_label="引用贴图",
-            items=[make_item(source, destination) for source, destination in mapping.items()],
+            items=[make_item(source, destination) for source, destination in mapping.items()] +
+                  [make_item("缺贴图", warning) for warning in warnings],
             output={
                 "output_path": output_path.as_posix(), "texture_dir": texture_dir.as_posix(),
                 "path_mapping": mapping, "result": {
-                    "reference_count": len(references), "texture_count": len(sources),
+                    "warnings": warnings, "reference_count": len(references), "texture_count": len(sources),
                     "copied_count": copied, "reused_count": reused, "total_bytes": total_bytes,
                 },
             },

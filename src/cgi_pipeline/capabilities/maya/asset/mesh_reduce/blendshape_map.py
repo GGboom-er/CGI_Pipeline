@@ -78,8 +78,16 @@ def restore(cmds, data, output, original_ids):
         items = []
         for item in target['items']:
             pairs = remap_points(item, original_ids)
-            if not pairs:
-                continue
+            # Zero displacement is still an authored target/channel. Keep its
+            # activation index, weight and driver when all deltas are empty or
+            # their affected vertices are absent from the reduced output.
+            if item['geometry'] and not pairs:
+                if not item['ids']:
+                    raise ValueError('Live expression target has no established source component map')
+                # An independent body region contains no vertices affected by
+                # the live head. Preserve a zero channel there, without feeding
+                # a differently sized live head mesh into that body output.
+                item = {**item, 'geometry': []}
             if item['geometry'] and any(reverse.get(old) != [old] for old in item['ids']):
                 raise ValueError('Live expression target requires intact indexed head correspondence')
             items.append((item, pairs))

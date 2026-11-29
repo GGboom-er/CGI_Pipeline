@@ -1,5 +1,5 @@
 api_id: maya.asset.check_uvsets
-version: 1.0.1
+version: 1.1.0
 name: UV Set 检查
 executor: maya
 capability: modeling.uv
@@ -10,11 +10,9 @@ stages:
 targets:
 - mesh
 - uv_set
-access: write
+access: read
 effects:
   scene_read: Inspects mesh UV sets and UV data.
-  scene_write: Temporarily switches currentUVSet while inspecting; normal completion restores it, but the current exception
-    path has no finally restoration.
 execution_modes:
 - local
 - background
@@ -54,7 +52,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 只读扫描 cache 组下所有 mesh 的 UV set 状况，并标记需要清理的 mesh；建议在执行 simplify_uvsets 之前先运行此 API。
-  usage: execute_api(maya.asset.check_uvsets, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 在清理 UV set 前确认每个 mesh 的 UV 集数量、有效性和空壳集。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

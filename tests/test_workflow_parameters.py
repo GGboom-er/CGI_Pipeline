@@ -45,8 +45,8 @@ def test_build_controls_keep_packaging_before_assignment_and_save(pack, count):
 
 @pytest.mark.parametrize("mode,save,count", [
     ("check", False, 5), ("check", True, None),
-    ("geometry", False, 9), ("geometry", True, 10),
-    ("geometry_materials", False, 11), ("geometry_materials", True, 12),
+    ("geometry", False, 13), ("geometry", True, 14),
+    ("geometry_materials", False, 15), ("geometry_materials", True, 16),
 ])
 def test_tex_controls(mode, save, count):
     if count is None:
@@ -56,12 +56,12 @@ def test_tex_controls(mode, save, count):
     compiled = plan("tex_to_rig_verify_and_sync", mode=mode, save_result=save)
     assert len(compiled["steps"]) == count
     assert compiled["effective_parameters"] == {"mode": mode, "save_result": save}
-    assert (compiled["steps"][-1]["step_id"] == "save") == save
+    assert any(step["step_id"] == "save" for step in compiled["steps"]) == save
     if mode == "check":
         steps = {step["step_id"]: step for step in compiled["steps"]}
         assert steps["check_hierarchy_pre"]["source_path"] == "{{outputs.resolve_files.result.rig_path}}"
-        assert steps["compare_pre"]["parameters"]["cache_group"] == "{{outputs.fix_hierarchy_pre.result.active_rig_root}}"
-        assert not {"sync", "assign_materials", "save"} & steps.keys()
+        assert steps["compare_pre"]["parameters"]["cache_group"] == "{{outputs.check_hierarchy_pre.result.active_rig_root}}"
+        assert not {"fix_hierarchy_pre", "mark_pre", "sync", "assign_materials", "save"} & steps.keys()
 
 
 @pytest.mark.parametrize("params", [{"pack_textures": 1}, {"pack_textures": "false"},
@@ -80,7 +80,7 @@ def test_business_inputs_survive_and_defaults_are_discoverable():
     contract = engine.workflow_input_contract(raw)
     assert contract["input_contract"]["mode"]["default"] == "check"
     assert contract["input_contract"]["mode"]["enum"] == ["check", "geometry", "geometry_materials"]
-    assert contract["mcp_call_template"]["arguments"]["params"]["extra_params"]["save_result"] is False
+    assert "save_result" not in contract["input_contract"]
     assert json.loads(json.dumps(compiled)) == compiled
 
 
@@ -98,17 +98,33 @@ def test_reference_validation_recurses_into_parameters_and_repairs(target, repai
         engine.compile_workflow(raw, {})
 
 
+def _enable_historical_fixture(monkeypatch):
+    load = engine.load_workflow
+
+    def load_active(workflow_id):
+        definition = load(workflow_id)
+        if workflow_id == 'tex_to_rig_verify_and_sync':
+            return {**definition, 'status': 'active'}
+        return definition
+
+    monkeypatch.setattr(engine, 'load_workflow', load_active)
+
 def test_invalid_controls_rejected_before_binding_or_worker(root, monkeypatch):
+    _enable_historical_fixture(monkeypatch)
     called = []
     monkeypatch.setattr(internals, "_bind_workspace", lambda *args, **kwargs: called.append("workspace"))
     monkeypatch.setattr(internals, "_ensure_worker", lambda *args: called.append("worker"))
     result = internals._submit_workflow({"workflow_id": "tex_to_rig_verify_and_sync",
-                                         "extra_params": {"mode": "check", "save_result": True}})
+                                         "extra_params": {"mode": "unknown"}})
     assert result["error_code"] == "WORKFLOW_INPUT_INVALID"
     assert called == [] and not (root / "projects").exists()
 
 
 def test_submission_dispatches_json_safe_independent_snapshot(root, monkeypatch):
+    from cgi_pipeline.core import runtime_version
+
+    monkeypatch.setattr(runtime_version, 'worker_version',
+                        lambda _: {'version': runtime_version.LOADED_VERSION})
     raw = {"workflow_id": "fixture", "steps": [{"step_id": "first", "api_id": "pipeline.pipeline.resolve_asset_files"}]}
     monkeypatch.setattr(engine, "load_workflow", lambda _: raw)
     pending = []
@@ -144,7 +160,7 @@ def _install_workflow_hosts(runtime, monkeypatch):
         elif api_id == 'blender.asset.blender_extract_materials' or api_id == 'pipeline.pipeline.package_textures':
             output = {'output_path': params['output_path']}
         elif api_id == 'maya.asset.maya_compare_asset_in_scene':
-            output = {'compare_result': {'schema_version': 'compare_result.v1'}}
+            output = {'nonrig_meshes': [], 'compare_result': {'schema_version': 'compare_result.v1','compare':{}}}
         elif api_id == 'maya.asset.save_scene':
             destination = Path(payload['run_dir']) / 'saved_result.ma'
             destination.write_bytes(b'saved scene')
@@ -163,15 +179,16 @@ def _install_workflow_hosts(runtime, monkeypatch):
     ('blender_to_maya_full_build', {'pack_textures': True}, 7),
     ('tex_to_rig_verify_and_sync', {'mode': 'check', 'save_result': False}, 5),
     ('tex_to_rig_verify_and_sync', {'mode': 'check', 'save_result': True}, None),
-    ('tex_to_rig_verify_and_sync', {'mode': 'geometry', 'save_result': False}, 9),
-    ('tex_to_rig_verify_and_sync', {'mode': 'geometry', 'save_result': True}, 10),
-    ('tex_to_rig_verify_and_sync', {'mode': 'geometry_materials', 'save_result': False}, 11),
-    ('tex_to_rig_verify_and_sync', {'mode': 'geometry_materials', 'save_result': True}, 12),
+    ('tex_to_rig_verify_and_sync', {'mode': 'geometry', 'save_result': False}, 13),
+    ('tex_to_rig_verify_and_sync', {'mode': 'geometry', 'save_result': True}, 14),
+    ('tex_to_rig_verify_and_sync', {'mode': 'geometry_materials', 'save_result': False}, 15),
+    ('tex_to_rig_verify_and_sync', {'mode': 'geometry_materials', 'save_result': True}, 16),
 ])
 def test_public_execution_reports_parameters_and_actual_saved_results(runtime, monkeypatch, workflow_id, params, count):
+    _enable_historical_fixture(monkeypatch)
     source = _install_workflow_hosts(runtime, monkeypatch)
     expected = plan(workflow_id, **params)['steps'] if count else None
-    result = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    result = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         workflow_id=workflow_id, source_path=str(source), extra_params=params)))
     if count is None:
         assert result['error_code'] == 'WORKFLOW_INPUT_INVALID'
@@ -180,7 +197,7 @@ def test_public_execution_reports_parameters_and_actual_saved_results(runtime, m
     assert result['status'] == 'WORKFLOW_SUCCESS', result
     assert [call['api_id'] for call in runtime.calls] == [step['api_id'] for step in expected]
     assert len(runtime.calls) == count
-    saved = workflow_id == 'blender_to_maya_full_build' or params['save_result']
+    saved = True
     for observed in (result, internals.get_task_result(result['task_id'])):
         assert observed['effective_parameters'] == params
         assert observed['save_requested'] is saved
@@ -215,8 +232,10 @@ def test_worker_requires_snapshot_without_starting_dcc(runtime):
 
 
 @pytest.mark.parametrize('params', [{'mode': 'unknown'}, {'save_result': 1}, {'save_result': None},
+                                   {'save_result': False}, {'save_result': True},
                                    {'mode': 1}, {'run_dir': 'outside'}, {'info_dir': 'outside'}])
 def test_invalid_controls_and_runtime_locations_do_not_bind_workspace(root, monkeypatch, params):
+    _enable_historical_fixture(monkeypatch)
     def forbidden(*args, **kwargs):
         pytest.fail('invalid workflow input reached workspace/worker')
     monkeypatch.setattr(internals, '_bind_workspace', forbidden)
@@ -248,7 +267,7 @@ def test_retained_definitions_and_fragments_list_only_two_workflows_in_isolation
         shutil.copy2(engine._WORKFLOWS_DIR / (workflow_id + '.json'), directory)
     shutil.copytree(engine._WORKFLOWS_DIR / 'fragments', directory / 'fragments')
     monkeypatch.setattr(engine, '_WORKFLOWS_DIR', directory)
-    assert {item['workflow_id'] for item in engine.list_workflows()} == ids
+    assert {item['workflow_id'] for item in engine.list_workflows()} == {'blender_to_maya_full_build'}
     for retired in ('blender_to_maya_packaged_build', 'tex_to_rig_verify', 'tex_to_rig_sync_geometry',
                     'blender_tex_export', 'abc_import_with_materials', 'full_cleanup_and_save'):
         with pytest.raises(FileNotFoundError):
@@ -258,6 +277,7 @@ def test_retained_definitions_and_fragments_list_only_two_workflows_in_isolation
 @pytest.mark.parametrize('wait', [False, True])
 @pytest.mark.parametrize('outcome', ['success', 'failure', 'cancelled'])
 def test_pipeline_mcp_memory_transport_preserves_workflow_result_and_recovery(runtime, monkeypatch, wait, outcome):
+    _enable_historical_fixture(monkeypatch)
     from cgi_pipeline.server import tools_operations
     source = _install_workflow_hosts(runtime, monkeypatch)
     if outcome == 'failure':
@@ -276,15 +296,15 @@ def test_pipeline_mcp_memory_transport_preserves_workflow_result_and_recovery(ru
     monkeypatch.setattr(tools_operations, '_wait_for_task', drive)
     async def scenario():
         async with Client(make_server()) as client:
-            returned = await client.call_tool('pipeline_execute_workflow', {'params': {
+            returned = await client.call_tool('run_workflow', {'params': {
                 'workflow_id': 'tex_to_rig_verify_and_sync', 'source_path': str(source), 'wait': wait,
-                'extra_params': {'mode': 'geometry', 'save_result': False}}}, raise_on_error=False)
+                'extra_params': {'mode': 'geometry'}}}, raise_on_error=False)
             result = returned.structured_content
             assert isinstance(result, dict), returned.content
             if not wait:
                 assert result['status'] == 'SUBMITTED'
                 queued = await client.call_tool('get_task_result', {'params': {'task_id': result['task_id'], 'wait_sec': 0}})
-                assert queued.structured_content['effective_parameters'] == {'mode': 'geometry', 'save_result': False}
+                assert queued.structured_content['effective_parameters'] == {'mode': 'geometry'}
                 assert queued.structured_content['result_saved'] is False
                 await drive(result['task_id'])
             recovery = await client.call_tool('get_task_result', {'params': {'task_id': result['task_id']}}, raise_on_error=False)
@@ -293,9 +313,10 @@ def test_pipeline_mcp_memory_transport_preserves_workflow_result_and_recovery(ru
             expected = {'success': 'WORKFLOW_SUCCESS', 'failure': 'WORKFLOW_ABORTED', 'cancelled': 'CANCELLED'}[outcome]
             assert recovered['status'] == expected, recovered
             for observed in ((result, recovered) if wait else (recovered,)):
-                assert observed['effective_parameters'] == {'mode': 'geometry', 'save_result': False}
-                assert observed['save_requested'] is False and observed['result_saved'] is False
-                assert observed['saved_results'] == []
+                assert observed['effective_parameters'] == {'mode': 'geometry'}
+                assert observed['save_requested'] is True
+                assert observed['result_saved'] is (outcome == 'success')
+                assert bool(observed['saved_results']) is (outcome == 'success')
             assert 'Effective Parameters' in Path(recovered['report_path']).read_text(encoding='utf-8')
     asyncio.run(scenario())
 
@@ -308,26 +329,27 @@ def test_cli_main_passes_typed_controls_to_the_same_submission_owner(root, monke
         return {'task_id': 'cli-fixture', 'status': 'SUBMITTED'}
     monkeypatch.setattr(internals, '_submit_workflow', submit)
     monkeypatch.setattr('sys.argv', ['cgi', 'run-workflow', 'tex_to_rig_verify_and_sync',
-                                   '--param', 'mode=geometry_materials', '--param', 'save_result=true',
+                                   '--param', 'mode=geometry_materials',
                                    '--rig-path', 'rig.ma', '--category', 'prp'])
     cli.main()
-    assert len(captured[0]['steps']) == 12
+    assert len(captured[0]['steps']) == 16
     assert captured[0]['effective_parameters'] == {'mode': 'geometry_materials', 'save_result': True}
     assert captured[0]['extra_params']['rig_path'] == 'rig.ma'
     assert captured[0]['extra_params']['category'] == 'prp'
     assert 'SUBMITTED' in capsys.readouterr().out
 
 
-def test_queue_cancellation_preserves_parameters_in_report_and_recovery(runtime):
+def test_queue_cancellation_preserves_parameters_in_report_and_recovery(runtime, monkeypatch):
+    _enable_historical_fixture(monkeypatch)
     submitted = internals._submit_workflow({'workflow_id': 'tex_to_rig_verify_and_sync',
-                                           'extra_params': {'mode': 'geometry', 'save_result': False}})
+                                           'extra_params': {'mode': 'geometry'}})
     _, payload = runtime.pending.pop()
     with (runtime.root / (submitted['task_id'] + '.json')).open('a', encoding='utf-8') as handle:
         handle.write(json.dumps({'task_id': submitted['task_id'], 'status': 'CANCEL_REQUESTED'}) + '\n')
     result = tasks.execute_workflow.run(payload)
     recovered = internals.get_task_result(submitted['task_id'])
     assert result['status'] == recovered['status'] == 'CANCELLED'
-    assert recovered['effective_parameters'] == {'mode': 'geometry', 'save_result': False}
+    assert recovered['effective_parameters'] == {'mode': 'geometry'}
     assert recovered['result_saved'] is False and recovered['saved_results'] == []
     assert 'Effective Parameters' in Path(recovered['report_path']).read_text(encoding='utf-8')
     assert runtime.calls == []

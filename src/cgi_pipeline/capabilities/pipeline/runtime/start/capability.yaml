@@ -1,0 +1,40 @@
+api_id: pipeline.runtime.start
+version: 1.0.0
+executor: pipeline
+capability: pipeline.runtime
+operation: start
+stages: [pipeline]
+targets: [host_runtime]
+access: write
+effects:
+  host_state_write: Starts or reuses an owned process on the workspace serial lane and probes the host before returning its PID.
+execution_modes: [background]
+surfaces: [service]
+modes: [apply]
+inputs:
+  host: {type: string, required: true, choices: [maya, blender, ue], description: DCC to start or reuse.}
+  uproject: {type: string, default: '', description: Working .uproject with UE_MCP_Bridge for an initial Unreal start.}
+preconditions: [Select a workspace or business task for reuse. Unreal requires a compatible installed engine and working project bridge.]
+idempotent: true
+outputs:
+  host: Selected DCC.
+  pid: PID verified inside the running DCC.
+  worker_id: Unique owned process identity.
+  runtime_id: Runtime identity for release.
+  generation: Runtime generation for release.
+  workspace_id: Owning workspace.
+  reused: True when an already live owned process was reused.
+  port: Verified UE bridge port.
+  uproject: Owned Unreal project.
+statuses: [SUCCESS, ERROR, BLOCKED]
+errors: {RUNTIME_CONTROL_FAILED: DCC startup or readiness check failed.}
+recovery: [Inspect runtime status and process logs before retrying.]
+help:
+  summary: Start or reuse an owned Maya, Blender or Unreal process.
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: Allocate a DCC for a workspace before sending scene operations.
+  safety: Starts through the workspace owner and verifies native readiness. Never adopts unrelated processes.
+tests: {contract: tests/test_runtime_control.py}
+handler: cgi_pipeline.capabilities.pipeline.runtime.handler:start
+implementation: {status: implemented}
+verification: {level: contract_tested, evidence: [tests/test_runtime_control.py]}

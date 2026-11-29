@@ -408,12 +408,15 @@ def run(payload):
                     "cleanup_unused_materials": normalized["cleanup_unused_materials"]})
     if mode == "preview":
         return "SUCCESS", _timing_output(summary, timings, totals, api_started)
+    from .delivery_gate import sha
     from cgi_pipeline.capabilities.maya.rig.maya_clean_skinweights.dair_solver import numeric_session
+    source_inventory = {"path": artifact, "sha256": sha(artifact)}
     with numeric_session():
         report = apply(cmds, payload, normalized, snapshot, plan, destination,
                        timing_seconds=timings, timing_totals_seconds=totals)
     totals["api_before_report"] = perf_counter() - api_started
     with _timed(timings, "report_write"):
+        report["source_inventory"] = source_inventory
         report_path = safety.write_report(root, "build", report)
     return ("SUCCESS" if normalized["full_scene_coverage"] else "PARTIAL"), _timing_output({
         **summary, "output_path": report["output_path"], "report_path": report_path,

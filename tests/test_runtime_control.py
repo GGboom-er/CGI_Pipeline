@@ -35,12 +35,14 @@ class FakeService:
     def __init__(self):
         self.worker_state, self.stop_result, self.stopped = 'LIVE', True, []
         self.process_factory = self
+        self.reaper_starts = 0
 
     def _worker(self, lease):
         return lease['worker']
 
     def health(self, lease):
-        return {'state': self.worker_state, 'dirty_state': 'UNKNOWN', 'checked_at': 123.5}
+        return {'state': self.worker_state, 'dirty_state': 'UNKNOWN', 'checked_at': 123.5,
+                'confirmed_dead': self.worker_state == 'DEAD'}
 
     def stop(self, lease):
         self.stopped.append(lease['runtime_id'])
@@ -58,7 +60,10 @@ def unit(tmp_path, monkeypatch):
     def rpc(lease, discard):
         calls.append((lease['runtime_id'], discard))
         return reply(lease)
-    instance = control.RuntimeControl(pool, service, rpc=rpc, publication_complete=lambda lease: (True, 'complete'))
+    def reaper():
+        service.reaper_starts += 1
+    instance = control.RuntimeControl(pool, service, rpc=rpc, publication_complete=lambda lease: (True, 'complete'),
+                                      reaper=reaper)
     return SimpleNamespace(pool=pool, service=service, calls=calls, instance=instance)
 
 
@@ -91,6 +96,67 @@ def test_clean_release_stops_only_a_and_preserves_b(unit):
     assert result['status'] == 'SUCCESS' and result['released'] is True
     assert unit.service.stopped == [a['runtime_id']]
     assert unit.pool.status() == [unit.pool.validate(b)]
+
+
+@pytest.mark.parametrize('matching_exit', [True, False])
+def test_retired_host_without_live_record_requires_exact_clean_exit(unit, matching_exit):
+    import psutil
+    from cgi_pipeline.core.runtime_state import confirmed_host_exits
+
+    lease = ready(unit.pool)
+    root = Path(lease['root'])
+    intent = {key: lease[key] for key in ('root', 'runtime_id', 'generation')}
+    intent.update(host='maya', worker_id='retired', pid=3456, create_time=1.0,
+                  cmdline=['maya'], state='COMMITTED')
+    report = {key: intent[key] for key in ('runtime_id', 'generation', 'host', 'worker_id', 'pid')}
+    report.update(pid=3456 if matching_exit else 3457, status='SUCCESS', exit_code=0,
+                  shutdown_ack=True, requested=True, forced=False, fatal_stderr=False, crash_files=[])
+    for folder, record in [('host_launches', intent), ('host_exits', report)]:
+        (root / folder).mkdir(parents=True, exist_ok=True)
+        (root / folder / 'retired.json').write_text(json.dumps(record), encoding='utf-8')
+
+    def dead_process(pid):
+        raise psutil.NoSuchProcess(pid)
+
+    actual_exits = confirmed_host_exits(dict(lease, host_publication_version=1), lease['worker'], dead_process)
+    assert bool(actual_exits) is matching_exit
+
+
+@pytest.mark.parametrize('discard,target,allowed', [
+    (False, None, True), (True, None, False), (False, ('maya', 'one'), False),
+])
+def test_legacy_worker_clean_release_is_the_only_compatible_rpc(monkeypatch, unit, discard, target, allowed):
+    from cgi_pipeline.core import runtime_version, service_manager
+
+    lease = ready(unit.pool)
+    legacy = '93bf1ea2779d8bed204c'
+    monkeypatch.setattr(runtime_version, 'require_local', lambda *_: 'current')
+    monkeypatch.setattr(runtime_version, 'worker_version', lambda lease: {'pid': 1234, 'version': legacy})
+    sent = []
+    def send(name, *, args, queue):
+        sent.append((name, args, queue))
+        return SimpleNamespace(get=lambda **kwargs: reply(lease))
+
+    monkeypatch.setattr(service_manager, 'get_celery_app', lambda: SimpleNamespace(send_task=send))
+    result = control.RuntimeControl._rpc(lease, discard, target)
+    if allowed:
+        assert result['status'] == 'SUCCESS'
+        assert sent == [('cgi_pipeline.core.tasks.execute_runtime_control',
+                         [lease, False, None, legacy], lease['queue'])]
+    else:
+        assert result['error_code'] == 'WORKER_VERSION_MISMATCH'
+        assert not sent
+
+
+def test_failed_maya_exit_is_not_a_successful_release(unit):
+    lease = ready(unit.pool)
+    hosts = [{'host': 'maya', 'exit': {'status': 'ERROR', 'exit_code': 23}}]
+    unit.instance.rpc = lambda row, discard: reply(
+        row, 'ERROR', hosts_released=True, error_code='RUNTIME_HOST_EXIT_FAILED',
+        error='unexpected exit', hosts=hosts)
+    result = unit.instance.release(params(lease))
+    assert result['released'] and result['status'] == 'ERROR' and result['hosts'] == hosts
+    assert not unit.pool.status()
 
 
 @pytest.mark.parametrize('active', [False, True])
@@ -167,7 +233,8 @@ def test_rpc_timeout_can_be_followed_by_explicit_discard_without_another_rpc(uni
     assert unit.instance.release(params(lease))['status'] == 'NEEDS_ATTENTION'
     unit.instance.rpc = lambda *args: pytest.fail('discard must not queue behind the stuck control query')
     result = unit.instance.release(params(lease, True))
-    assert result['status'] == 'SUCCESS' and result['discarded'] is True
+    assert result['status'] == 'NEEDS_ATTENTION' and result['discarded'] is True
+    assert result['error_code'] == 'RUNTIME_FORCED_RELEASE'
     assert unit.pool.status() == [] and unit.service.stopped == [lease['runtime_id']]
 
 
@@ -230,7 +297,8 @@ def test_recovery_settles_dead_active_operation_and_preserves_lost_binding(root,
     unit.instance.audit_path = lambda task_id: audit / f'{task_id}.json'
     unit.service.worker_state = 'DEAD'
     result = unit.instance.release(params(lease, True))
-    assert result['status'] == 'SUCCESS' and result['recovered'] is True
+    assert result['status'] == 'NEEDS_ATTENTION' and result['recovered'] is True
+    assert result['error_code'] == 'RUNTIME_OWNER_DIED'
     assert unit.pool.status('default', payload['workspace_id'])[0]['state'] == 'LOST'
     assert workspace._read(path)['status'] == 'NEEDS_ATTENTION'
     assert task_state(read_entries(audit_file))['status'] == 'NEEDS_ATTENTION'
@@ -347,13 +415,14 @@ def test_verified_headless_save_success_does_not_supply_discard_authorization(un
     lease, pool = hosts(unit, monkeypatch)
     blender = Host(lease, saved['output']['native_dirty'], background=True)
     pool['blender'] = {'worker': blender}
+    unit.pool.finish_release(lease, False)
     unit.instance.rpc = control.release_hosts
     denied = unit.instance.release(params(lease))
     assert denied['status'] == 'BLOCKED' and denied['released'] is False
     assert denied['hosts'][0]['clean_state'] == 'UNKNOWN'
     assert unit.pool.validate(lease)['state'] == 'IDLE'
     assert blender.closed == 0 and unit.service.stopped == []
-    unit.instance.rpc = lambda *args: pytest.fail('explicit discard does not repeat the native probe')
+    blender.run_api = lambda *args: pytest.fail('discard must skip the dirty query')
     discarded = unit.instance.release(params(lease, True))
     assert discarded['released'] is True and discarded['discarded'] is True
     assert unit.service.stopped == [lease['runtime_id']]
@@ -409,10 +478,53 @@ def test_canonical_status_handler_reports_empty_pool_identity(unit, monkeypatch)
     from cgi_pipeline.contracts import ApiContext, validate_receipt
     monkeypatch.setattr(handler, 'RuntimeControl', lambda: unit.instance)
     result = handler.status({}, ApiContext(executor='pipeline'))
-    validate_receipt(result, api_id='pipeline.runtime.status', api_version='1.0.0')
+    validate_receipt(result, api_id='pipeline.runtime.status', api_version='1.1.0')
     assert result['status'] == 'SUCCESS'
     assert result['output']['slots'] == [] and result['output']['max_slots'] == 3
     assert result['output']['pool_root'] == str(unit.pool.root.resolve())
+    assert result['output']['gui_sessions'] == [] and result['output']['reclaimed'] == []
+    assert unit.service.reaper_starts == 0
+
+
+def test_status_reclaims_confirmed_dead_slot_as_lost_without_rpc(unit, monkeypatch):
+    dead, live = ready(unit.pool, 'dead'), ready(unit.pool, 'live')
+    states = {dead['runtime_id']: 'DEAD', live['runtime_id']: 'LIVE'}
+    unit.service.health = lambda row: {'state': states[row['runtime_id']], 'dirty_state': 'UNKNOWN',
+                                       'confirmed_dead': states[row['runtime_id']] == 'DEAD'}
+    monkeypatch.setattr(control, 'process_state', lambda identity, lease, factory: states[lease['runtime_id']])
+    result = unit.instance.status({})
+    assert [item['released'] for item in result['reclaimed']] == [True]
+    rows = {item['lease']['workspace_id']: item for item in result['slots']}
+    assert rows['dead']['lease']['state'] == 'LOST' and rows['dead']['health']['reclaimed'] is True
+    assert rows['live']['health']['state'] == 'LIVE'
+    assert unit.calls == [] and unit.service.stopped == [dead['runtime_id']]
+    # The freed slot can be bound again at once; the lost workspace still needs an explicit open.
+    assert unit.pool.acquire('default', 'next')['runtime_id'] == dead['runtime_id']
+    with pytest.raises(RuntimePoolError) as failure:
+        unit.pool.acquire('default', 'dead')
+    assert failure.value.code == 'RUNTIME_LOST'
+    assert unit.service.reaper_starts == 1
+
+
+def test_status_keeps_dead_slot_when_launch_publication_is_incomplete(unit):
+    lease = ready(unit.pool)
+    unit.service.worker_state = 'DEAD'
+    unit.instance.publication_complete = lambda row: (False, 'host launch intent unpublished')
+    result = unit.instance.status({})
+    assert result['reclaimed'][0]['error_code'] == 'RUNTIME_PUBLICATION_UNKNOWN'
+    assert result['slots'][0]['lease']['state'] == 'DRAINING'
+    assert unit.pool.validate(lease)['state'] == 'DRAINING'
+
+
+def test_status_lists_gui_sessions_and_starts_reaper_only_when_open(unit):
+    unit.instance.gui_sessions = lambda project, workspace_id: [
+        {'session_id': 'a' * 32, 'project': project, 'workspace_id': 'PL1', 'state': 'PORT_LISTENING'}]
+    result = unit.instance.status({'project': 'default'})
+    assert result['gui_sessions'][0]['project'] == 'default'
+    assert unit.service.reaper_starts == 1
+    unit.instance.gui_sessions = lambda *_: [{'session_id': 'a' * 32, 'state': 'EXITED'}]
+    unit.instance.status({})
+    assert unit.service.reaper_starts == 1
 
 
 def test_control_manifests_validate_without_generated_catalog_edit():
@@ -580,3 +692,31 @@ def test_rejected_pending_settlement_leaves_unproven_reservation_fenced(root, un
     assert set(unit.pool.validate(item.lease)['pending']) == {'delivery-unknown'}
     assert workspace._read(item.paths['state'])['status'] == 'BLOCKED'
     assert unit.calls == [] and unit.service.stopped == []
+
+def test_stop_targets_one_host_and_preserves_sibling(unit, monkeypatch):
+    from cgi_pipeline.core import dcc_factory
+    lease = ready(unit.pool, 'pair')
+    maya, blender = Host(lease), Host(lease)
+    maya.worker_id, blender.worker_id = 'worker-maya', 'worker-blender'
+    monkeypatch.setattr(dcc_factory, '_warm_pool', {'maya': {'worker': maya}, 'blender': {'worker': blender}})
+    monkeypatch.setattr(control, '_publication_complete', lambda _: (True, ''))
+    unit.instance.rpc = lambda row, discard, target: control.shutdown_owned_hosts(row, discard, target)
+    args = dict(params(lease), host='blender', worker_id=blender.worker_id)
+    stale = unit.instance.stop(dict(args, worker_id='other'))
+    assert stale['status'] == 'BLOCKED' and stale['error_code'] == 'RUNTIME_HOST_NOT_FOUND'
+    response = unit.instance.stop(args)
+    assert response['status'] == 'SUCCESS' and response['stopped'] and not response['released']
+    assert unit.pool.validate(lease)['state'] == 'IDLE'
+    assert blender.closed == 1 and maya.closed == 0 and not maya.queries
+
+
+def test_observation_does_not_reclaim_dead_slot_or_start_reaper(unit):
+    lease = ready(unit.pool)
+    unit.service.worker_state = 'DEAD'
+    before = unit.pool.path.read_bytes()
+    result = unit.instance.status({}, maintenance=False)
+    assert result['reclaimed'] == []
+    assert result['slots'][0]['lease']['generation'] == lease['generation']
+    assert result['slots'][0]['health']['confirmed_dead'] is True
+    assert unit.service.reaper_starts == 0 and not unit.service.stopped
+    assert unit.pool.path.read_bytes() == before

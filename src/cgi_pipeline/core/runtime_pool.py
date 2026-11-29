@@ -14,6 +14,7 @@ from pathlib import Path
 from filelock import FileLock
 
 from cgi_pipeline.contracts import ApiContractError
+from cgi_pipeline.core.workspace_storage import validate_namespace
 from cgi_pipeline.paths import REPOSITORY_ROOT
 
 
@@ -85,9 +86,10 @@ class RuntimePool:
 
     @staticmethod
     def _key(project, workspace_id):
-        if (not isinstance(project, str) or not project or project in ('.', '..')
-                or any(c in project for c in '/\\:')):
-            raise RuntimePoolError('RUNTIME_BINDING_INVALID', 'Invalid project key.')
+        try:
+            validate_namespace(project)
+        except ValueError as exc:
+            raise RuntimePoolError('RUNTIME_BINDING_INVALID', str(exc)) from exc
         if not isinstance(workspace_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', workspace_id):
             raise RuntimePoolError('RUNTIME_BINDING_INVALID', 'Invalid workspace identity.')
         return json.dumps([project, workspace_id])
@@ -230,6 +232,8 @@ class RuntimePool:
             if row['active_task'] != task_id and task_id not in row['pending']:
                 raise RuntimePoolError('RUNTIME_TASK_NOT_RESERVED', 'Task has no accepted resource reservation.')
             row['pending'].pop(task_id, None)
+            # New work makes an earlier idle-release refusal stale.
+            row.pop('idle_release_blocked', None)
             row.update(state='BUSY', active_task=task_id)
         return self._change(lease, update)
 
@@ -237,7 +241,14 @@ class RuntimePool:
         def update(row, ledger):
             if row['active_task'] != task_id:
                 raise RuntimePoolError('RUNTIME_BUSY', 'Only the active task can release execution ownership.')
-            row.update(state='IDLE', active_task='')
+            row.update(state='IDLE', active_task='', idle_since=time.time())
+        return self._change(lease, update)
+
+    def mark_idle_blocked(self, lease, info):
+        """Record that idle release met unsaved or unknown host state; the scene is kept."""
+        def update(row, ledger):
+            if row['state'] == 'IDLE' and not row['active_task'] and not row['pending']:
+                row['idle_release_blocked'] = deepcopy(info)
         return self._change(lease, update)
 
     def set_worker_info(self, lease, identity):
@@ -248,7 +259,7 @@ class RuntimePool:
                 raise RuntimePoolError('RUNTIME_BUSY', 'Runtime worker ownership is already established.')
             if any(identity.get(k) != row[k] for k in ('runtime_id', 'generation', 'root')):
                 raise RuntimePoolError('RUNTIME_GENERATION_MISMATCH', 'Worker identity does not match its lease.')
-            row.update(worker=deepcopy(identity), state='IDLE')
+            row.update(worker=deepcopy(identity), state='IDLE', idle_since=time.time())
             if row.get('lifecycle') != 'workflow':
                 ledger['lost'].pop(self._key(row['project'], row['workspace_id']), None)
         return self._change(lease, update)

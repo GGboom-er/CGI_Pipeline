@@ -1,6 +1,8 @@
 # CGI Pipeline
 
-CGI Pipeline 通过 FastMCP 入口连接 Maya、Blender、UE 并执行 API/Workflow。后台工作区自动亲和独立运行通道，默认最多三个工作区并行，同工作区串行；资源不足会在派发前明确拒绝。
+CGI Pipeline 通过 FastMCP 入口连接 Maya、Blender、UE 并执行 API 和工作流。常驻场景的操作按运行实例串行，独立目标可以并行。
+
+[现有 API 分工、调用示例与逐项审核](docs/api_scope_review.md)
 
 ## 调用层级
 
@@ -8,14 +10,24 @@ CGI Pipeline 通过 FastMCP 入口连接 Maya、Blender、UE 并执行 API/Workf
 AI
  └─ FastMCP
     ├─ list_apis / api_help       目录与渐进式说明
-    ├─ execute_api                单个确定性原子动作
-    ├─ execute_batch              同一 DCC 的字面 API 批次
+    ├─ list_sessions / start_session / stop_session
+    ├─ inspect_scene / edit_scene / import_asset / export_asset / build_asset
     ├─ get_task_result            异步任务结果恢复
-    └─ list_workflows / pipeline_execute_workflow
+    └─ list_workflows / run_workflow
                                   多 API 组合与报告
 ```
 
-API 代码只做一件可复用的小事；`execute_batch` 负责同一 DCC、无需模板的多次原子调用；Workflow 负责复用模板、跨 DCC 数据传递和最终报告。MCP 不动态生成第二套 API，也不保留旧 Skill 入口。
+每个 API 定义业务参数和效果。`edit_scene.calls` 可在一个会话内按顺序编辑；Workflow 负责复用模板、跨 DCC 数据传递和最终报告。MCP 不动态生成第二套 API，也不保留旧 Skill 入口。
+
+Maya绑定的实际能力调用、原生数组协议与验证方式见 [Maya绑定API复用](docs/maya_binding_api.md)。项目布局和权重计算生成结构化调用计划，场景读写由现有能力执行；经 `exec_code` 传送整段绑定脚本不算采用了节点、控制、属性和蒙皮等专用API。
+
+## CGI 旧宿主的退出凭证
+
+只核对退出凭证时，用 `inspect_runtime` 定位运行区，并按原宿主编号只读 `host_exits/<worker_id>.json`。凭证缺失，或宿主编号、运行代次、原进程编号对不上时，保留活动记录。凭证和活动记录吻合后，确认原进程编号已被复用并取得单条归档授权，再按已有维护流程处理活动记录。
+
+## 代理绑定 Proxy Rig
+
+将 Maya Rig Master 制作为 Proxy Rig 时，沿仓内原生 [proxy-rig Skill](.agents/skills/proxy-rig/SKILL.md) 取得当前施工步骤、门禁及交付要求。
 
 CLI 的 `run-api` / `run-chain` 和 Dashboard 节点执行复用服务提交 owner，统一参数校验、工作区绑定和队列提交；CLI 不再单独创建并关闭 DCC Worker。CLI 三类执行命令均可传 `--business-task-id` / `--workspace-id`。
 
@@ -32,7 +44,7 @@ CLI 的 `run-api` / `run-chain` 和 Dashboard 节点执行复用服务提交 own
 - 托管工作区（`workspace_mode`）不参与旧沙盒 TTL 自动删除。Notes 任务归档、操作成功或目录时间较旧，都不自动等于文件可删；后续只生成待确认候选，核对任务归属、未完成操作、驻留未保存场景及产物保留位置，再取得对象级删除授权。缺少归属或状态记录时保留并标未知。
 - 测试必须使用临时目录或既有 `test_workspace.root` 夹具隔离工作区和报告；仅替换队列发送不足以隔离提交副作用。测试不应向真实 `projects/` 写入。
 
-旧工作区有文件而缺原生身份时，独立维护任务通过单独的 `execute_api(pipeline.workspace.adopt)` 控制入口接管。外层仍绑定已有效的维护 `project/business_task_id/workspace_id`；内层仅接受目标 `target_project/business_task_id`、维护目录内的 `manifest_relpath/manifest_sha256`、`activity_relpath/activity_sha256` 六参数。目标固定派生为 `projects/{target_project}/{business_task_id}`，不接受任意目录或 `approved=true`。Notes 的独立批准事实绑定实际六元组；CGI 服务自行重验数据和活动，不能以参数自证授权。该控制 API 不能放进 batch 或 Workflow。
+旧工作区有文件而缺原生身份时，独立维护任务通过单独的 `adopt_workspace` 控制入口接管。外层仍绑定已有效的维护 `project/business_task_id/workspace_id`；内层仅接受目标 `target_project/business_task_id`、维护目录内的 `manifest_relpath/manifest_sha256`、`activity_relpath/activity_sha256` 六参数。目标固定派生为 `projects/{target_project}/{business_task_id}`，不接受任意目录或 `approved=true`。Notes 的独立批准事实绑定实际六元组；CGI 服务自行重验数据和活动，不能以参数自证授权。该控制 API 不能放进 batch 或 Workflow。
 
 `workspace_adoption.validate_adoption_evidence` 是 Hook 和服务共用的纯读 owner。manifest schema 1（`cgi_workspace_adoption_manifest`）封存目标身份、按 POSIX 相对路径排序的全部目录/文件及文件大小和 SHA256、`file_count/total_bytes`。验证拒绝链接/reparse、别名、遗漏、重复和变化；哈希后统一复核所有文件/目录身份，不缓存结果。activity schema 1（`cgi_workspace_adoption_activity`）带最长 300 秒的 `captured_at_epoch/expires_at_epoch`，原始 `sources/expected_nodes/process_inventory`、四类 inspect replies（active/reserved/scheduled/active_queues）、Redis 全优先级 ready 列表与 unacked/index、已知任务原始终态审计和 ledger 活动。源/节点缺答、不明归属、未知队列、任何目标活动均拒绝；服务在提交前重新采集，不消费、ack 或清理消息，不启停宿主。JSON broker body 仅作受限解析，不反序列化 pickle。
 
@@ -51,32 +63,37 @@ Dashboard 取消先持久化 `CANCEL_REQUESTED`，执行器在开始执行或下
 
 ## 快速使用
 
+### 按作用范围选择 MCP 工具
+
+| 操作对象 | 入口 | 调用边界 |
+|---|---|---|
+| 能力目录 | `list_apis`、`api_help`、`list_workflows` | 用 `list_apis(tool="inspect_scene")` 筛选。按 `api_help.scoped_calls` 的参数分支和绑定提示调用。 |
+| DCC 进程 | `list_sessions`、`get_session`、`start_session`、`stop_session` | 列举可观测的 CGI 托管进程和已接通桥的前台进程。返回的 `session_id` 标识具体进程；只有 CGI 托管的进程可关闭。GUI 返回 STARTING 后用 get_session 查看端口就绪状态。 |
+| 工作区运行资源 | `inspect_runtime`、`maintain_runtime`、`reconcile_session`、`release_workspace` | 查询只读。维护会回收已确认死亡的所有者并确保空闲清理服务运行。关闭一个 DCC 用 stop_session，释放整个工作区运行资源用 release_workspace。 |
+| 场景内容 | `inspect_scene`、`edit_scene` | 指定现有 session_id，只读分支和编辑分支分别校验。edit_scene 的 calls 按顺序执行；后台 Maya/Blender 及前台 Maya 支持原生批量。stop_on_error 只决定失败后的执行，具体撤销结果见回执。 |
+| 场景文件与资产 | `open_scene`、`save_scene`、`import_asset`、`export_asset`、`build_asset` | 读取资产入场、写场景文件、输出数据或报告分别调用。build_asset 表示已注册的复合资产制作操作，可同时改场景和写文件，具体影响见 API effects。 |
+| 文件与工作区 | `inspect_files`、`write_files`、`adopt_workspace`、`preview_relocation`、`relocate_workspace`、`recover_relocation` | 查询文件、复制打包、工作区归属和迁移各自执行。 |
+| 图像 | `list_windows`、`capture_window`、`capture_view` | 分别用于枚举窗口/显示器、取系统画面、由 DCC 输出视图图像。 |
+| 脚本和宿主接口 | `run_script`、`invoke_editor` | 在具体会话执行调用方 Python 或 UE 原生桥方法。 |
+| Maya 输出 | `read_maya_output` | 用 `list_sessions` 返回的 Maya `session_id` 查询 Script Editor 输出。`message_type` 可筛选 `command`、`display`、`info`、`warning`、`error`、`result`、`stack_trace`。命令回显范围沿用 Maya 的 Echo All Commands 设置。CGI HTTP 自动监听接入本机桥的交互式 Maya，记录在本机 `logs/maya_output.sqlite3`，超过七天自动清除。 |
+| 工作流与回执 | `run_workflow`、`get_task_result` | 注册工作流自行调度各 DCC。用返回的 task_id 查询原任务。 |
+
+调用采用 `mcp_call_template` 或 `scoped_calls`；帮助列出的完整 effects 包括临时修改和磁盘输出。
+
 本地 AI 客户端使用标准 STDIO，由客户端启动入口进程。所有支持 STDIO 的客户端使用同一命令；不需要专门的 AI 适配器或预先启动 HTTP 服务。Python 环境须已安装本仓库及依赖（本机共享大脑环境已安装）。
 
-```json
-{
-  "mcpServers": {
-    "cgi_pipeline": {
-      "command": "Y:/GGbommer/scripts/.conda_envs/brain/python.exe",
-      "args": ["-s", "-m", "cgi_pipeline.server.server"],
-      "env": {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-    }
-  }
-}
-```
-
-这是常见客户端的 JSON 表达；具体外层配置格式由客户端决定。无需指定工作目录，仓库配置和审计路径从安装位置定位。标准输出保留给 MCP 协议，诊断写到标准错误或日志。
+STDIO 使用所选 Python 环境执行 `python -m cgi_pipeline.server.server`。仓库根 [`.mcp.json`](.mcp.json) 声明可移植的本机 HTTP 连接。Windows 从源码管理 HTTP 服务时向 `bin/manage_mcp_http.ps1` 传入绝对 `-PythonPath`。冻结部署可以在自己的声明中固定 Python 和数据根。标准输出保留给 MCP 协议，诊断写到标准错误或日志。
 
 客户端还需能发现 `cgi-pipeline-operator` 操作 Skill；MCP 连接成功并不表示 Skill 已安装。唯一维护正文为本仓 [`.agents/skills/cgi-pipeline-operator/SKILL.md`](.agents/skills/cgi-pipeline-operator/SKILL.md)，与它调用的代码一起维护、提交；总目录以「CGI Pipeline 操作 Skill 维护源」登记；正常维护仍须有效授权任务。入口只在 Notes 项目 `.agents/skills/cgi-pipeline-operator`（Codex 发现）和 `.claude/skills/cgi-pipeline-operator`（Claude 发现），是指向仓内源的 junction，由 Notes `sync_skills.ps1` 派生，不当源、不在那里改；用户目录不放这个 skill，也不放指向它的链接，在 Notes 以外的目录开会话发现不到它；它不进 Notes `router_table.py`。换机器或重装后先拉本仓，再在 Notes 运行 `sync_skills.ps1` 重建入口。观察工具选择、实际阅图和编辑前后核验由该 Skill 的 Observe and verify 编排；参数和副作用仍看 `api_help`。接入验收须在新客户端会话实际采用 Skill，再核工具调用、图像显示与判断；已有客户端可能需要重新发现技能与工具。
 
-MCP 入口随客户端退出；Redis、工作区 Worker 及其后台 DCC 会话按需启动并跨客户端复用，不随入口退出关闭。新隔离后台使用目录里的 `pipeline.runtime.status/release` 管理；旧全局维护只处理 legacy，跳过所有带 runtime 标记的宿主。MCP 断开不代表已提交后台任务取消，可用 `get_task_result(task_id)` 恢复结果。
+MCP 入口随客户端退出；Redis、工作区 Worker 及其后台 DCC 会话按需启动并跨客户端复用，不随入口退出关闭。隔离后台由同一套运行时管理。通过 `pipeline.runtime.start` 选择 `host=maya|blender|ue`，返回宿主确认的 PID。UE 首次拉起需传启用了 UE_MCP_Bridge 的工作副本 `uproject`，`ue.editor.python.execute` 和 `ue.editor.action.invoke` 也可以直接传工程自动拉起。显式端口继续选择已有编辑器。用 `pipeline.runtime.status` 查看各宿主，`pipeline.runtime.stop` 按 `worker_id` 关闭单个宿主，用 `pipeline.runtime.release` 关闭该代工作区拥有的全部宿主。临时工作流自动走相同的关闭和退出检查；非零退出、强制回收或未确认原生退出会记录失败：任务用完先保存，再 release 驻留后台、用 `gui_session` 的 `stop` 关独立桌面 Maya。`status` 同时列出各工作区的独立桌面 Maya，并把确认已死的槽位直接回收为 LOST，不用再单独批准。有驻留后台或独立桌面 Maya 开着时，会自动起一个清扫进程（`runtime/logs/reaper.log`，每台机器只有一个，没东西可管就自己退出）。它把空闲超过 `CGI_RUNTIME_IDLE_TIMEOUT_MIN`（默认 30 分钟，设 0 关闭）、场景已保存的驻留后台和独立桌面 Maya 正常关掉；有未保存改动或状态未知的只记 `idle_release_blocked`，不丢弃，有新调用之前不再重试。旧全局维护只处理 legacy，跳过所有带 runtime 标记的宿主。MCP 断开不代表已提交后台任务取消，可用 `get_task_result(task_id)` 恢复结果。
 
 Windows 共享服务优先脱离客户端 Job 启动；遇到禁止脱离的 Job 时，通过本机 WMI 创建隐藏进程（使用 MCP Python 环境已有的 pywin32）。此路径传递同一环境并继续检查服务就绪，不安装 AI 专用计划任务；若本机策略禁用 WMI，则返回启动失败。Linux/macOS 使用独立进程会话，此次真实验收仅覆盖 Windows。
 
 需要远程访问或独立 HTTP 服务时，给相同入口添加 `--http`，默认监听 `http://127.0.0.1:8000/mcp`；HTTP 与 STDIO 共用上述运行时。
 
 多会话共用同一个 HTTP 入口。不同目标的调用可并发，同一 Maya 端口仍串行。
-通过 `bin/manage_mcp_http.ps1 -Action restart -Port 8000` 更新时，管理器先停止受理新工具调用，
+通过 `bin/manage_mcp_http.ps1 -Action restart -Port 8000 -PythonPath <python.exe 的绝对路径>` 更新时，管理器先停止受理新工具调用，
 等待当前执行线程、异步前台工作和审计收尾完成，再正常退出 HTTP 前端；已派发的独立 Worker/DCC 保留。
 排空超时会保留原服务并恢复受理，不会自动升级为强制终止。更新存在短暂重连窗口。
 排空期间 `HTTP_DRAINING` 且 `submitted=false` 表示该次调用尚未受理，可在恢复后重试；
@@ -92,7 +109,7 @@ $py = "Y:\GGbommer\scripts\.conda_envs\brain\python.exe"
 & $py -m cgi_pipeline.dashboard.app
 & $py -m cgi_pipeline.cli list-apis
 & $py -m cgi_pipeline.cli api-help blender.asset.blender_export_abc
-& $py -m cgi_pipeline.cli run-workflow tex_to_rig_verify_and_sync --project ysj --asset ciweiguai --param mode=geometry_materials --param save_result=true
+& $py -m cgi_pipeline.cli list-workflows
 ```
 
 服务管理器会按需拉起 Redis 和 Worker。前台执行必须在参数中显式传 `execution_mode=foreground` 与 `foreground_port`；后台工作区自动选择独立通道，同工作区串行。
@@ -103,7 +120,7 @@ $py = "Y:\GGbommer\scripts\.conda_envs\brain\python.exe"
 
 API/batch 默认等待结果；前台 `wait=false` 也会先返回 `SUBMITTED/task_id`，随后通过 `get_task_result` 恢复同一执行。前台后台线程依附 MCP 服务进程，退出前应等待结果；客户端断开/超时不能当作操作未发生，勿重新提交。UE 场景 API 经已有 UE_MCP_Bridge 的编辑器 Python 通道运行 canonical handler，不新增执行器；仍须目标编辑器能导入当前 CGI 源码及依赖。
 
-等待与回执预算：execute_api/batch/workflow 的等待和 `get_task_result` 的服务端等待都截断在客户端工具超时之前（`CGI_MCP_MAX_WAIT_SEC`，默认 110 秒，对应 Codex `tool_timeout_sec=120` 减 10 秒）；到点返回 `PROGRESS` 和原 `task_id`，再调 `get_task_result(task_id)` 继续等待，`wait_sec=0` 立即读当前状态。公开工具结果超过 4 KiB 时默认只返回摘要（状态、错误、产物路径、小字段 output、大字段的大小与结构、`receipt_ref`），`detail=true` 返回全量；全量结果里单个回执仍受 64 KiB 内联预算，超出部分按 `audit_path`/`entry_index` 读原审计。`audit/mcp_calls.jsonl` 每行记录 `response_bytes`。
+等待与回执预算：API 与工作流 的等待和 `get_task_result` 的服务端等待都截断在客户端工具超时之前（`CGI_MCP_MAX_WAIT_SEC`，默认 110 秒，对应 Codex `tool_timeout_sec=120` 减 10 秒）；到点返回 `PROGRESS` 和原 `task_id`，再调 `get_task_result(task_id)` 继续等待，`wait_sec=0` 立即读当前状态。公开工具结果超过 4 KiB 时默认只返回摘要（状态、错误、产物路径、小字段 output、大字段的大小与结构、`receipt_ref`），`detail=true` 返回全量；全量结果里单个回执仍受 64 KiB 内联预算，超出部分按 `audit_path`/`entry_index` 读原审计。`audit/mcp_calls.jsonl` 每行记录 `response_bytes`。
 
 `list_workflows` 从展开的 workflow 模板及 API 输入元数据生成 `input_contract` 与 `mcp_call_template`，外部输入缺失或类型不符在工作区/Worker 启动前拒绝。源文件也可由已声明的 `source_resolution` 按 project + asset_name 定位，或复用 workspace 已记录来源；不会仅因省略 source_path 拒绝这两条入口。`run_dir/info_dir` 由运行时提供，输出步骤引用留到执行时解析。
 
@@ -137,7 +154,7 @@ MCP 出口按唯一状态 owner `src/cgi_pipeline/core/task_status.py` 的 `is_f
 from cgi_pipeline import api, client, tools
 ```
 
-`api.execute_local()` 在匹配宿主内直接执行已登记能力，使用同一参数、模式与 receipt 校验核；它保留当前宿主场景，不经过服务队列或自动 staging。`client.execute()` 才加载 FastMCP 并调用远程服务。服务端明确拒绝 `execution_mode=local`，宿主直执使用 `api.execute_local()`；前台和后台按各自契约执行，不静默互换。每个能力目录包含：
+`api.execute_local()` 在匹配宿主内直接执行已登记能力，使用同一参数、模式与 receipt 校验核；它保留当前宿主场景，不经过服务队列或自动 staging。`client.call(tool, arguments)` 才加载 FastMCP 并调用远程服务。服务端明确拒绝 `execution_mode=local`，宿主直执使用 `api.execute_local()`；前台和后台按各自契约执行，不静默互换。每个能力目录包含：
 
 ```text
 src/cgi_pipeline/capabilities/**/capability.yaml  # 唯一机器契约
@@ -192,6 +209,8 @@ grounding 当前限定 Windows Maya GUI 的原生 polygon 几何及显式视口�
 ### CGI 共享窗口观察
 
 Windows 观察归 Pipeline 共享工具层：`pipeline.window.discover` 定位窗口，`pipeline.window.capture` 获取 PNG，DCC 与普通软件共用这两个入口。默认 `scope=window` 绑定明确窗口/进程身份；发现时 `include_monitors=true` 返回显示器身份和物理坐标，截图时 `scope=desktop` 取得全部或指定屏幕的独立 PNG，并默认生成保留负坐标、竖屏和透明屏外间隙的合成图。可把发现的完整 monitors 绑定为 `expected_monitors` 拒绝过期拓扑。各屏在同一隐藏 worker 内逐一采集，带独立帧时间，并非同时帧。取图后实际阅图，按任务作合理判断；图像不是持续视觉、软件内部对象语义或编辑权限。参数以 `api_help` 为准。
+
+需要不切换用户桌面的图形 Maya 时，可在已绑定的任务工作区用 `pipeline.gui_session.manage` 的 `start` 显式传入已登记且本次确需的 `approved_packages`，再用返回的 `session_id` 查询 `status`。该入口目前仅支持 Maya 2025，启动独立桌面及独立 profile，记录自有进程身份；状态为 `PORT_LISTENING` 只证明对应进程监听，不等于 Maya 已可执行命令或视口可截图。核对进程、端口、场景和弹窗后才通过既有前台 API 作业；完成后用同一 `session_id` 调 `stop`：它在 Maya 主线程里一次读出未保存状态，干净才正常退出，有改动就返回 `GUI_SESSION_DIRTY` 并保持打开（只有用户决定放弃改动才传 `discard=true`）；之后等 Maya 和桌面守护进程都退出才返回成功。`STARTING` 或 `UNKNOWN` 不能重复启动或据此结束任何进程。此入口不切换输入桌面、不接管用户 Maya，也没有强杀接口；桌面观察能力仍受当前 Windows 会话条件限制。
 
 共享窗口图可用于普通软件，不限 DCC。它没有 Maya 原生几何与投影绑定，不能作为 `viewport.pick` 的 observation；需要像素到场景对象对应时使用上述原生 viewport grounding。
 
@@ -311,7 +330,9 @@ tools.open('ysj_crowd', host='ue')  # 注册既有 YSJ Crowd 菜单
 | workflow_id | 控制参数与默认值 | 执行步骤 |
 |---|---|---|
 | `blender_to_maya_full_build` | `pack_textures=false` | 默认5步使用服务器贴图；true为7步，收集贴图、改写JSON、Maya赋材保存，最后自动执行package_asset，输出每资产独立ZIP且只含Maya和对应贴图。 |
-| `tex_to_rig_verify_and_sync` | `mode=check`、`save_result=false` | 当前 check 为 5 步（含层级预检/整理）；geometry 为 9 步；geometry_materials 为 11 步；后两者 save_result=true 各增加最终保存一步。check + save_result=true 在创建工作区前拒绝。 |
+| `rig_master_to_proxy_rig` | 见 `list_workflows` | 按任务的代理绑定参数执行。 |
+
+绑定更新由《绑定更新最新资产》Skill 直接调用 CGI API。旧入口 `tex_to_rig_verify_and_sync` 已退役，按旧任务 ID 用 `get_task_result` 读取已提交任务。
 
 Blender 材质采集统一按用户确定的 S→X 规则解析贴图：S 盘引用只查 X 盘同相对路径，X 有对应文件就输出 X 路径；X 没有就省略该纹理并沿用原缺图降级，不回退 S、不另搜目录、不保存服务器源 Blend。UDIM 逐 tile 执行，路径改用与缺失写入回执。
 

@@ -25,11 +25,8 @@ async def probe() -> dict:
 
         receipts = []
         async def discover(client):
-            help_result = (await client.call_tool('api_help', {'api_id': 'pipeline.session.discover'})).data
-            result = (await client.call_tool('execute_api', {'params': {
-                'api_id': 'pipeline.session.discover', 'params': {'dcc': 'ue'},
-                'expected_catalog_version': help_result['catalog_version'],
-            }})).data
+            help_result = (await client.call_tool('api_help', {'api_id': 'pipeline.window.discover'})).data
+            result = (await client.call_tool('list_windows', {'params': {'max_windows': 1}, 'expected_catalog_version': help_result['catalog_version'],})).data
             assert result['status'] == 'SUCCESS', result
             receipts.append({'task_id': result['task_id'], 'status': result['status'], 'audit_path': result.get('audit_path')})
 
@@ -38,7 +35,7 @@ async def probe() -> dict:
             async with connect() as other:
                 left, right = await asyncio.gather(survivor.list_tools(), other.list_tools())
                 assert {t.name for t in left} == {t.name for t in right}
-                assert {'list_apis', 'api_help', 'execute_api'} <= {t.name for t in left}
+                assert {'list_apis', 'api_help', 'list_windows'} <= {t.name for t in left}
                 await asyncio.gather(discover(survivor), discover(other))
                 during = is_worker_alive('cgi')
             await discover(survivor)

@@ -45,7 +45,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {MAYA_ANIMATION_OPERATION_FAILED: "Target, key range, tangent type, native edit, or readback failed."}
 recovery: [Query the same explicit plugs first; failed tangent edits roll back one Maya undo chunk.]
-help: {summary: "Inspect bounded animation curves or edit key tangent types.", usage: "execute_api(maya.animation.curves.manage, params={action, nodes, attributes, start_time, end_time})", scenario: "Audit controller keys and normalize tangent types without relying on active selection.", safety: "Weighted tangent values, locks, animation layers and curve file transfer are intentionally outside this phase."}
+help: {summary: "Inspect bounded animation curves or edit key tangent types.", usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: "Audit controller keys and normalize tangent types without relying on active selection.", safety: "Weighted tangent values, locks, animation layers and curve file transfer are intentionally outside this phase."}
 tests: {contract: tests/test_maya_animation_p1_batch2.py, smoke: "Foreground query plus reversible tangent edit on disposable animation curves."}
 implementation: {status: implemented}
 verification: {level: contract_tested, evidence: [tests/test_maya_animation_p1_batch2.py]}

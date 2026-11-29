@@ -8,6 +8,7 @@ import time
 from typing import Any, Callable
 
 from cgi_pipeline.contracts import ApiContext, make_api_receipt
+from .scene_transaction import mutate
 
 _HARD_MAX = 500
 _ATTRIBUTE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -43,7 +44,7 @@ def _items(params: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _long(cmds, node: str) -> str:
-    if not isinstance(node, str) or not node:
+    if not isinstance(node, str) or not node or any(c in node for c in '*?[]'):
         raise ValueError("node must be a non-empty string")
     matches = cmds.ls(node, long=True) or []
     if not matches:
@@ -69,15 +70,7 @@ def _receipt(context: ApiContext, fallback: str, started: float, params: dict[st
 
 
 def _undo(cmds, name: str, operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    cmds.undoInfo(openChunk=True, chunkName=name)
-    try:
-        result = operation()
-        cmds.undoInfo(closeChunk=True)
-        return result
-    except Exception:
-        cmds.undoInfo(closeChunk=True)
-        cmds.undo()
-        raise
+    return mutate(cmds, name, operation)
 
 
 def resolve_nodes(params: dict, context: ApiContext) -> dict:
@@ -134,7 +127,7 @@ def manage_attribute_schema(params: dict, context: ApiContext) -> dict:
         seen_plugs = set()
         for item in _items(params):
             allowed = {"action", "node", "attribute", "attribute_type", "default",
-                       "keyable", "enum_names"}
+                       "keyable", "enum_names", "minimum", "maximum", "nice_name"}
             if not set(item) <= allowed:
                 raise ValueError("attribute item contains unsupported keys")
             action = item.get("action")
@@ -184,9 +177,24 @@ def manage_attribute_schema(params: dict, context: ApiContext) -> dict:
                     raise ValueError("enum default must be an integer index")
                 if not 0 <= default < len(enum_names):
                     raise ValueError("enum default index is out of range")
+            options = {}
+            for key in ("minimum", "maximum"):
+                if key in item:
+                    if attribute_type not in {"double", "long"}:
+                        raise ValueError(f"{key} requires a numeric attribute")
+                    options[key] = _number(item[key], key)
+            if options.get("minimum", float("-inf")) > options.get("maximum", float("inf")):
+                raise ValueError("minimum exceeds maximum")
+            if default is not None and attribute_type in {"double", "long"}:
+                if not options.get("minimum", float("-inf")) <= default <= options.get("maximum", float("inf")):
+                    raise ValueError("default is outside the declared attribute range")
+            if "nice_name" in item:
+                if not isinstance(item["nice_name"], str) or not item["nice_name"]:
+                    raise ValueError("nice_name must be a nonempty string")
+                options["nice_name"] = item["nice_name"]
             prepared.append({"action": action, "node": node, "attribute": attribute,
                              "attribute_type": attribute_type, "default": default,
-                             "keyable": keyable, "enum_names": enum_names})
+                             "keyable": keyable, "enum_names": enum_names, **options})
 
         def apply():
             rows = []
@@ -201,6 +209,9 @@ def manage_attribute_schema(params: dict, context: ApiContext) -> dict:
                                  "before_type": before_type, "after_type": None})
                     continue
                 kwargs = {"longName": item["attribute"], "keyable": item["keyable"]}
+                for key, flag in (("minimum", "minValue"), ("maximum", "maxValue"), ("nice_name", "niceName")):
+                    if key in item:
+                        kwargs[flag] = item[key]
                 if item["attribute_type"] == "string":
                     kwargs["dataType"] = "string"
                 else:

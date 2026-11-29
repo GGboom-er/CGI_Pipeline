@@ -1,5 +1,5 @@
 api_id: blender.asset.blender_export_abc
-version: 1.0.1
+version: 1.1.1
 name: blender_export_cache_to_abc
 executor: blender
 capability: asset.exchange
@@ -14,8 +14,7 @@ targets:
 access: write
 effects:
   scene_read: Reads the export group and its descendants.
-  scene_write: Unhides the scene, changes selection and disables mesh modifiers; the current implementation does not restore
-    these states.
+  scene_write: Temporarily changes export-object visibility, mesh modifiers, edge metadata and selection. Restores before publishing the archive, also on export failure.
   file_write: Exports the requested Alembic archive.
 execution_modes:
 - local
@@ -27,14 +26,18 @@ surfaces:
 modes:
 - apply
 inputs:
+  preserve_generated_normals:
+    type: boolean
+    default: false
+    description: Carry generated Blender corner normals for meshes whose Alembic normal sample may be absent.
   abc_path:
     type: string
     default: ''
     description: ABC 输出完整路径。workflow 中必须传入任务沙盒 .info 路径；为空时从任务沙盒自动推导。
   cache_group:
     type: string
-    default: ''
-    description: 要导出的组名（为空则从项目推断即可）
+    default: cache
+    description: 精确导出根对象名；默认 cache。
 preconditions:
 - 项目配置通过统一 config/{project}_config.json 接口加载。
 - 后台模式由 CGI Worker 打开或复用对应 DCC 场景。
@@ -62,7 +65,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 选中指定几何根组，禁用修改器，导出 Alembic (.abc)。只管 ABC 几何导出，不生成 _info.json 或 _materials.json。
-  usage: execute_api(blender.asset.blender_export_abc, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 选中指定几何根组，禁用修改器，导出 Alembic (.abc)。只管 ABC 几何导出，不生成 _info.json 或 _materials.json。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

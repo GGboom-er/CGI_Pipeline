@@ -37,13 +37,18 @@ from cgi_pipeline.core.run_archive import (
 )
 from cgi_pipeline.core import task_report_writer as _report_writer
 from cgi_pipeline.contracts import validate_batch_result
-from cgi_pipeline.core.workspace import WorkspaceError, workspace_result, finish_operation, audit_only_operation
+from cgi_pipeline.core.workspace import WorkspaceError, workspace_result, finish_operation, audit_only_operation, operation_info_dir
 from cgi_pipeline.core.scene_session import prepare_scene, invalidate_scene
 from cgi_pipeline.core.task_audit import find_audit_file, read_entries, task_state
+from cgi_pipeline.core.task_display import clean_label, save_title, stage_title, workflow_title
 from cgi_pipeline.core.task_status import business_status
 from cgi_pipeline.core.workflow_templates import (
     TemplateError, resolve_templates as _resolve_template_vars, validate_step_templates, step_failure_policy,
 )
+
+from celery.signals import worker_init
+from cgi_pipeline.core.runtime_version import publish_worker
+worker_init.connect(publish_worker, weak=False)
 
 app = Celery('cgi_pipeline')
 app.config_from_object('cgi_pipeline.server.celeryconfig')
@@ -54,10 +59,16 @@ _register_workflow_runtime(app)
 
 
 @app.task(name='cgi_pipeline.core.tasks.execute_runtime_control')
-def execute_runtime_control(lease, discard=False):
+def execute_runtime_control(lease, discard=False, target=None, required_version=None):
     """A drained lane's own serial host query/shutdown; no workspace allocation."""
-    from cgi_pipeline.core.runtime_control import release_hosts
-    return release_hosts(lease, discard)
+    from cgi_pipeline.core.runtime_version import check_delivery
+    from cgi_pipeline.core.runtime_pool import RuntimePoolError
+    from cgi_pipeline.core.runtime_control import _result, release_hosts
+    try:
+        check_delivery({'runtime_version': required_version})
+    except RuntimePoolError as exc:
+        return _result(lease, 'BLOCKED', exc.code, str(exc), hosts_released=False, safe_to_resume=True)
+    return release_hosts(lease, discard, target)
 
 
 def _get_audit_path(task_id: str) -> Path:
@@ -110,7 +121,8 @@ def _workspace_runtime(function):
             with _get_audit_path(audit_id).open('a', encoding='utf-8') as handle:
                 handle.write(json.dumps({**workspace_result(payload),
                     **payload.get('_workflow_result', {}),
-                    **{key: result[key] for key in ('task_id', 'status', 'report_path', 'error_code', 'error') if key in result},
+                    **{key: result[key] for key in ('task_id', 'status', 'report_path', 'error_code', 'error',
+                                                    'dispatched', 'host_command_published') if key in result},
                     'scope': 'segment' if is_segment else 'task', 'ts': time.time(),
                     'detail': json.dumps(result, ensure_ascii=False, default=str)}, ensure_ascii=False, default=str) + '\n')
         try:
@@ -317,7 +329,7 @@ def _call_write_report_for_chain(task_id, asset_name, project, source_path,
     mode: 'normal' | 'workflow'
     """
     try:
-        from cgi_pipeline.capabilities.pipeline.pipeline.write_task_report.write_task_report import execute as _write_report_exec
+        from cgi_pipeline.execution import execute_api
         params = {
             'task_id': task_id,
             'audit_path': str(audit_path),
@@ -325,12 +337,11 @@ def _call_write_report_for_chain(task_id, asset_name, project, source_path,
             'mode': mode,
             'source_path': source_path,
         }
-        result = _write_report_exec({
+        result = execute_api('pipeline.pipeline.write_task_report', params, {
             'task_id': task_id,
             'asset_name': asset_name,
             'project': project,
             'source_path': source_path,
-            'parameters': params,
         })
         outs = result.get('output', {}) if isinstance(result, dict) else {}
         return outs.get('output_path', '')
@@ -401,7 +412,7 @@ def execute_api_chain(self, payload: dict):
         run_dir.mkdir(parents=True, exist_ok=True)
     else:
         run_dir = Path(payload['run_dir']) if payload.get('workspace_report_path') else create_run_dir(task_id, project, asset_name, payload.get('submitted_at'))
-    info_dir = run_dir / '.info' if run_dir else ''
+    info_dir = operation_info_dir(payload, run_dir) if run_dir else ''
     if info_dir:
         info_dir.mkdir(parents=True, exist_ok=True)
 
@@ -420,12 +431,14 @@ def execute_api_chain(self, payload: dict):
     if report_path and (not is_subchain or not Path(report_path).exists()):
         _report_writer.init_report(report_path, report_context)
     _t_chain_start = time.time()
-    def _write_audit(status, detail='', step_idx=-1, api_id=''):
+    def _write_audit(status, detail='', step_idx=-1, api_id='', *, step_title=''):
         entry = {
             'task_id': task_id, 'api_id': api_id or 'chain',
             'status': status, 'ts': time.time(), 'detail': detail,
             **workspace_result(payload),
             **({'scene_session': payload['scene_session']} if payload.get('scene_session') else {}),
+            **({'operation_title': payload['operation_title']} if payload.get('operation_title') else {}),
+            **({'step_title': step_title} if step_title else {}),
             'step': step_idx, 'total_steps': len(api_chain),
         }
         with open(audit_path, 'a') as f:
@@ -479,7 +492,11 @@ def execute_api_chain(self, payload: dict):
         chain_results = []
         validate_step_templates(api_chain, payload.get('_chain_outputs_in', {}))
         open_elapsed_sec = 0
-        if audit_only:
+        if (payload.get('api_context') or {}).get('session_ref'):
+            from cgi_pipeline.core.dcc_factory import existing_host
+            worker = existing_host(payload, dcc_type)
+            source_path = ''
+        elif audit_only:
             worker = _create_worker(dcc_type, '')
         elif payload.get('workspace_report_path'):
             _check_cancellation(payload, chain_results=chain_results, report_path=report_path)
@@ -684,7 +701,13 @@ def execute_api_chain(self, payload: dict):
                     'run_dir': str(run_dir),
                 }
 
-            _write_audit('STEP_START', f'step {i}: {step_api_id}', i, step_api_id)
+            step_label = clean_label(step.get('name')) or stage_title(step_api_id)
+            if not step_label:
+                if step_api_id in {'maya.asset.save_scene', 'blender.asset.save_scene'}:
+                    step_label = save_title(step_api_id, step_params)
+                else:
+                    step_label = f'第 {_report_step_offset + i + 1} 步'
+            _write_audit('STEP_START', f'step {i}: {step_api_id}', i, step_api_id, step_title=step_label)
             step_report_context = {
                 'step_index': _report_step_offset + i,
                 'step_total': _report_step_total,
@@ -695,7 +718,7 @@ def execute_api_chain(self, payload: dict):
             }
             if report_path:
                 _report_writer.upsert_step_started(report_path, step_report_context)
-            _update_progress(self, 'EXECUTING_API', f'正在执行 API: {step_api_id}', f'{i+1}/{len(api_chain)}')
+            _update_progress(self, 'EXECUTING_API', f'正在执行 {step_label}', f'{i+1}/{len(api_chain)}')
 
             # 进度推送：步骤开始
             if _wf_id:
@@ -705,8 +728,11 @@ def execute_api_chain(self, payload: dict):
                     'step': i,
                     'step_total': len(api_chain),
                     'api_id': step_api_id,
+                    'operation_title': payload.get('operation_title'),
+                    'asset_name': payload.get('asset_name'),
+                    'step_title': step_label,
                     'progress': i / len(api_chain),
-                    'message': f'正在执行: {step_api_id} ({i+1}/{len(api_chain)})',
+                    'message': f'正在执行 {step_label}（{i+1}/{len(api_chain)}）',
                 })
             if _batch_results is not None:
                 result = _batch_results[i]
@@ -716,6 +742,9 @@ def execute_api_chain(self, payload: dict):
 
             failure_policy = step_failure_policy(step)
             failure_action = failure_policy.get('action', 'abort')
+            outcome_unknown = 'dispatched' in result and result['dispatched'] is None
+            if outcome_unknown:
+                failure_action = 'needs_attention'
             recovery_decision = None
 
             def _inspect_worker_result(candidate, candidate_api_id=step_api_id):
@@ -843,9 +872,12 @@ def execute_api_chain(self, payload: dict):
                     'step': i,
                     'step_total': len(api_chain),
                     'api_id': step_api_id,
+                    'operation_title': payload.get('operation_title'),
+                    'asset_name': payload.get('asset_name'),
+                    'step_title': step_label,
                     'status': step_status,
                     'progress': (i + 1) / len(api_chain),
-                    'message': f'{step_api_id}: {step_status}',
+                    'message': f'{step_label}已返回结果',
                     'memory_gb': round(mem_gb, 2),
                 })
 
@@ -893,6 +925,7 @@ def execute_api_chain(self, payload: dict):
                     'error': chain_error,
                     'detail': detail_str,
                     'report_path': report_path,
+                    **{key: result[key] for key in ('dispatched', 'host_command_published', 'error_code') if key in result},
                 }
                 if not _batch_mode or _batch_atomic:
                     break
@@ -1049,7 +1082,7 @@ def execute_api_operation(self, payload: dict):
     from cgi_pipeline.core.run_archive import create_run_dir
     audit_only = audit_only_operation(payload, 'api')
     run_dir = '' if audit_only else (Path(payload['run_dir']) if payload.get('workspace_report_path') else create_run_dir(task_id, project, asset_name, payload.get('submitted_at')))
-    info_dir = run_dir / '.info' if run_dir else ''
+    info_dir = operation_info_dir(payload, run_dir) if run_dir else ''
     if info_dir:
         info_dir.mkdir(parents=True, exist_ok=True)
     report_path = '' if audit_only else (payload.get('report_path') or _report_writer.get_report_path(run_dir))
@@ -1092,7 +1125,23 @@ def execute_api_operation(self, payload: dict):
         _write_audit('STARTED')
         dcc_type = get_executor(api_id)
 
-        if audit_only:
+        ref = (payload.get('api_context') or {}).get('session_ref')
+        blender_open = api_id == 'blender.asset.blender_open_scene'
+        if blender_open and not ref:
+            raise WorkspaceError('SESSION_REQUIRED', 'Blender scene open needs a bound resident session.')
+        if ref:
+            from cgi_pipeline.core.dcc_factory import existing_host
+            worker = existing_host(payload, dcc_type)
+            source_path = ''
+            if blender_open:
+                from cgi_pipeline.core.scene_session import _stage
+                origin = Path(payload['api_params']['file_path'])
+                if not origin.is_absolute() or origin.suffix.lower() != '.blend':
+                    raise WorkspaceError('WORKSPACE_SOURCE_INVALID', 'file_path 必须是 .blend 文件的绝对路径。')
+                source_path, copied = _stage(str(origin), run_dir)
+                _record_file_staged({'role': 'source_path', 'origin': str(origin), 'sandbox': source_path,
+                                     'reused': not copied})
+        elif audit_only:
             source_path = ''
             worker = _create_worker(dcc_type, source_path)
         elif payload.get('workspace_report_path'):
@@ -1243,9 +1292,23 @@ def execute_api_operation(self, payload: dict):
             return {'task_id': task_id, 'status': raw_status if raw_status != 'ERROR' else 'ERROR',
                     'detail': raw_detail,
                     'error': translated_err,
-                    'report_path': report_path}
+                    'report_path': report_path,
+                    **{key: result[key] for key in ('dispatched', 'host_command_published', 'error_code') if key in result}}
 
         receipt = _report_writer.extract_receipt(raw_detail or result, api_id, 'SUCCESS')
+        ref = (payload.get('api_context') or {}).get('session_ref')
+        if ref and api_id in {'maya.asset.maya_open_scene', 'blender.asset.blender_open_scene'}:
+            from cgi_pipeline.core.workspace import record_scene_binding
+            if dcc_type == 'blender':
+                path = receipt['output']['scene']
+                origin = receipt['output']['source']['origin']
+                _write_audit('SCENE_OPENED', json.dumps({'origin': origin, 'sandbox': path,
+                             'worker_id': worker.worker_id}))
+            else:
+                path = '' if payload['api_params'].get('new_scene') else payload['api_params'].get('file_path', '')
+                origin = path
+            record_scene_binding(payload['run_dir'], dcc_type, dict(state='READY', origin=origin, source_path=path,
+                                 worker_id=worker.worker_id, generation=ref['generation'], runtime_id=ref['runtime_id']))
         if report_path:
             _report_writer.upsert_step_finished(
                 report_path, step_report_context, receipt,
@@ -1320,12 +1383,20 @@ def execute_workflow(self, payload: dict):
     extra_params = payload.get('extra_params', {})
     resume_mode = payload.get('resume', False)
 
+    wf = payload.get('_workflow_plan')
+    title = payload.get('operation_title') or workflow_title(wf if isinstance(wf, dict) else {}, asset_name, source_path)
+
+    def emit(event):
+        publish_event(task_id, {'operation_title': title, 'asset_name': asset_name,
+                                'workflow_id': workflow_id, 'task_id': task_id, **event})
+
     audit_path = _get_audit_path(task_id)
 
     def _write_audit(status, detail=''):
         entry = {
             'task_id': task_id, 'workflow_id': workflow_id,
             'status': status, 'ts': time.time(), 'detail': detail,
+            'operation_title': title,
             **workspace_result(payload),
             **payload.get('_workflow_result', {}),
             **({'scene_session': payload['scene_session']} if payload.get('scene_session') else {}),
@@ -1334,18 +1405,15 @@ def execute_workflow(self, payload: dict):
             f.write(json.dumps(entry) + '\n')
 
     try:
-        _write_audit('WORKFLOW_STARTED', f'workflow={workflow_id}')
-        publish_event(task_id, {
+        _write_audit('WORKFLOW_STARTED', f'开始执行 {title}')
+        emit({
             'event_type': 'workflow.start',
-            'workflow_id': workflow_id,
-            'asset_name': asset_name,
-            'message': f'工作流启动: {workflow_id}',
+            'message': f'开始执行 {title}',
             'progress': 0.0,
         })
 
         # Submission owns compilation; workers consume the same frozen plan.
         from cgi_pipeline.core.config_loader import load_project_config
-        wf = payload.get('_workflow_plan')
         if not isinstance(wf, dict):
             return {'task_id': task_id, 'workflow_id': workflow_id, 'status': 'WORKFLOW_ERROR',
                     'error_code': 'WORKFLOW_PLAN_REQUIRED',
@@ -1478,7 +1546,7 @@ def execute_workflow(self, payload: dict):
             if k != 'source_name' and isinstance(v, str) and (v.endswith('.ma') or v.endswith('.mb') or v.endswith('.blend') or v.endswith('.json') or v.endswith('.abc')):
                 extra_params[k] = _stage_to_sandbox(v, role=f'input.{k}')
 
-        info_dir = run_dir / '.info'
+        info_dir = operation_info_dir(payload, run_dir)
         info_dir.mkdir(parents=True, exist_ok=True)
         extra_params.setdefault('source_path', source_path)
         extra_params.setdefault('run_dir', str(run_dir))
@@ -1535,7 +1603,7 @@ def execute_workflow(self, payload: dict):
             # 断点恢复：跳过已完成段
             if seg_idx in completed_segs:
                 _write_audit('SEGMENT_SKIPPED', f'seg {seg_idx}: 已完成，跳过')
-                publish_event(task_id, {
+                emit({
                     'event_type': 'segment.skipped',
                     'segment': seg_idx,
                     'segment_total': len(segments),
@@ -1555,6 +1623,7 @@ def execute_workflow(self, payload: dict):
                 )
                 resolved_step = {
                     'step_id': step.get('step_id', ''),
+                    **({'name': step['name']} if isinstance(step.get('name'), str) else {}),
                     'parameters': resolved_params,
                 }
                 if step.get('api_id'):
@@ -1575,14 +1644,14 @@ def execute_workflow(self, payload: dict):
             seg_task_id = f'{task_id}_seg{seg_idx}'
             _write_audit('SEGMENT_START',
                           f'seg {seg_idx}: {seg_dcc}, {len(resolved_steps)} steps')
-            publish_event(task_id, {
+            emit({
                 'event_type': 'segment.start',
                 'segment': seg_idx,
                 'segment_total': len(segments),
                 'dcc': seg_dcc,
                 'steps': len(resolved_steps),
                 'progress': seg_idx / len(segments),
-                'message': f'段 {seg_idx}/{len(segments)}: {seg_dcc} ({len(resolved_steps)} 步)',
+                'message': f'执行第 {seg_idx + 1}/{len(segments)} 段 · {seg_dcc}（{len(resolved_steps)} 步）',
             })
 
             seg_source_path = _select_segment_source_path(
@@ -1593,9 +1662,11 @@ def execute_workflow(self, payload: dict):
             # chain 引擎内部还会按每步完成后的 _chain_outputs 补解析剩余模板。
             chain_payload = {
                 'task_id': seg_task_id,
+                'runtime_version': payload.get('runtime_version'),
                 'source_path': seg_source_path,
                 'project': project,
                 'asset_name': asset_name,
+                'operation_title': title,
                 'api_chain': resolved_steps,       # 跨段已解析；同段模板保留待 chain 补解析
                 'workflow_id': task_id,              # 注入 wf_id 供子链发布进度事件
                 'segment_index': seg_idx,            # 注入段索引
@@ -1664,7 +1735,7 @@ def execute_workflow(self, payload: dict):
             _write_audit(f'SEGMENT_{seg_status}',
                           json.dumps(seg_detail, default=str, ensure_ascii=False))
 
-            publish_event(task_id, {
+            emit({
                 'event_type': 'segment.done',
                 'segment': seg_idx,
                 'segment_total': len(segments),
@@ -1707,10 +1778,11 @@ def execute_workflow(self, payload: dict):
                     if seg_status == 'CHAIN_NEEDS_ATTENTION'
                     else 'WORKFLOW_ABORTED'
                 )
-                failure = {key: seg_result[key] for key in ('error_code', 'error', 'scene_session') if key in seg_result}
+                failure = {key: seg_result[key] for key in ('error_code', 'error', 'scene_session',
+                                                            'dispatched', 'host_command_published') if key in seg_result}
                 _write_audit(workflow_fail_status, json.dumps({'failed_segment': seg_idx, **failure}, ensure_ascii=False))
                 _finalize_runtime_report(workflow_fail_status, error=seg_result.get('error') or f'segment {seg_idx} failed: {seg_status}')
-                publish_event(task_id, {
+                emit({
                     'event_type': 'workflow.error',
                     'failed_segment': seg_idx,
                     'status': workflow_fail_status,
@@ -1740,6 +1812,19 @@ def execute_workflow(self, payload: dict):
             for warning in segment.get('warnings', [])
         ]
         workflow_status = 'WORKFLOW_SUCCESS_WITH_WARNINGS' if workflow_warnings else 'WORKFLOW_SUCCESS'
+        lease = payload.get('runtime') or {}
+        exits = []
+        if lease.get('lifecycle') == 'workflow' and lease.get('operation_id') == task_id:
+            from cgi_pipeline.core.runtime_control import shutdown_owned_hosts
+            outcome = shutdown_owned_hosts(lease, discard=True)
+            exits = [host['exit'] for host in outcome.get('hosts', []) if host.get('exit')]
+            for report in exits:
+                _write_audit(report['host'].upper() + '_EXIT', json.dumps(report, ensure_ascii=False))
+            if outcome['status'] != 'SUCCESS':
+                from cgi_pipeline.core.runtime_pool import RuntimePoolError
+                raise RuntimePoolError(outcome.get('error_code') or 'RUNTIME_HOST_EXIT_FAILED',
+                                       outcome['error'] or 'DCC shutdown could not be verified')
+        maya_exit = next((report for report in exits if report['host'] == 'maya'), None)
         _write_audit('WORKFLOW_SUCCESS', f'{len(segments)} segments completed')
         _finalize_runtime_report(workflow_status)
 
@@ -1783,23 +1868,27 @@ def execute_workflow(self, payload: dict):
         # 清理 Redis 临时状态
         cleanup_workflow_state(task_id)
 
-        publish_event(task_id, {
+        emit({
             'event_type': 'workflow.done',
             'status': workflow_status,
             'progress': 1.0,
             'elapsed_min': round(total_elapsed_min, 2),
-            'message': f'工作流完成，共 {len(segments)} 段 {total_steps_executed} 步',
+            'phase': 'execution_complete',
+            'message': f'{title}执行阶段已结束（{total_steps_executed} 步），交付结果与会话状态请查原回执。',
             'report_path': master_report_path,
         })
 
         return {
             'task_id': task_id,
             'workflow_id': workflow_id,
+            'operation_title': title,
             'status': workflow_status,
             'segments': all_results,
             'report_path': master_report_path,
             **save_state,
             **({'warnings': workflow_warnings} if workflow_warnings else {}),
+            **({'host_exits': exits} if exits else {}),
+            **({'maya_exit': maya_exit} if maya_exit else {}),
         }
 
     except _CancellationRequested:
@@ -1807,11 +1896,11 @@ def execute_workflow(self, payload: dict):
     except Exception as exc:
         tb = traceback.format_exc()
         _write_audit('WORKFLOW_ERROR', tb)
-        publish_event(task_id, {
+        emit({
             'event_type': 'workflow.error',
             'status': 'WORKFLOW_ERROR',
             'error': str(exc),
-            'message': f'工作流异常: {type(exc).__name__}',
+            'message': f'{title}执行异常，请查看报告或操作记录',
         })
         if 'master_report_path' in locals() and 'run_dir' in locals():
             try:

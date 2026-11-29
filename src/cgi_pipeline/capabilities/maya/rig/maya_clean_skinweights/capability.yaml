@@ -1,5 +1,5 @@
 api_id: maya.rig.maya_clean_skinweights
-version: 4.0.0
+version: 4.0.1
 name: 清理蒙皮权重
 executor: maya
 capability: rigging.skin
@@ -12,6 +12,7 @@ access: destructive
 effects:
   scene_read: Batch-reads explicit skinCluster weights, influences, locks and binding context for preflight and verification.
   scene_write: Apply proportionally removes threshold weights, then fits only still-over-cap vertices and their bounded topology neighborhood. Threshold-only neighbors receive bounded edit-delta propagation without fitting. No primary edits means no smoothing. ng_proportional keeps its validated path. Both optionally detach exact zero relations and set requested maxInfluences/maintainMaxInfluences. Native writes use one undoable MPxCommand and bulk OpenMaya arrays, full or changed-component subsets; ordinary influence editing locks are restored. No joints are deleted and no scene is opened or saved.
+  file_write: DAIR apply can write numerical solver requests, results and logs in the managed solver workdir.
   host_state_write: dair_inspired may register the bundled Python weight-write command and run one hidden external numerical process using solver_runtime.json and the registered Notes brain runtime; Maya only uses its own NumPy and scene I/O, never imports external SciPy. Numeric request/result artifacts remain in a unique managed-workspace subfolder. ng_proportional requires already loaded ngSkinTools2. Selection is restored; no dependency installation, Maya restart or scene reopen.
 execution_modes:
 - local
@@ -70,7 +71,7 @@ inputs:
 preconditions:
 - 项目配置通过统一 config/{project}_config.json 接口加载。
 - 后台模式由 CGI Worker 打开或复用对应 DCC 场景。
-- dair_inspired requires native Maya NumPy and the explicitly registered external numerical runtime in solver_runtime.json; a real constrained-solve dependency probe is cached by runtime/source fingerprint. Maya never imports the worker's SciPy. Native LBS skinningMethod=0, relativeSpaceMode=0, full polygon membership and no existing ng layer data are required. Neutral Rig Master DAG offsets anchor synthetic ancestor pivots; finite generated poses do not guarantee unseen animation quality.
+- dair_inspired requires native Maya NumPy and the explicitly registered external numerical runtime in solver_runtime.json; a real constrained-solve dependency probe is cached by runtime/source fingerprint. Maya never imports the worker's SciPy. Accepts native LBS or blended skinning with complete, undriven, all-zero DQ blend weights. Requires relativeSpaceMode=0, full polygon membership and no existing ng layer data. Neutral Rig Master DAG offsets anchor synthetic ancestor pivots; finite generated poses do not guarantee unseen animation quality.
 - ng_proportional requires ngSkinTools2 2.4.0 already loaded, no active painting, no existing target layer data, and unlocked weighted influences when filtering changes rows.
 - Explicit unique polygon skinCluster scope; finite nonempty rows (DAIR clips negative tails only when total negative mass per vertex is at most 1e-7, then proportionally normalizes positive weights; larger negative mass is rejected), supported normalization and at most 32000000 stored weight values per batch. Unwritable/driven weights are refused. DAIR's compressed active coefficient buffer is bounded to 16000000 values.
 idempotent: false
@@ -102,7 +103,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: Prune explicit skin weights with DAIR-inspired LBS deformation-aware fitting or ngSkinTools2 proportional filtering. Inspect by default; max-influence and original-weight thresholds are configurable.
-  usage: execute_api(maya.rig.maya_clean_skinweights, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Final Proxy Rig cleanup after the last weight transfer or compatible merge, or reusable explicit skin cleanup. Version 3 defaults to the independent dair_inspired method; select ng_proportional for the previously verified engine. Neither implicitly opens source_path or cleans the whole scene.
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

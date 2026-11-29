@@ -9,6 +9,31 @@ from cgi_pipeline.core import dcc_factory, scene_session, workspace
 from test_workspace import root, begin
 
 
+def test_parallel_staging_preserves_both_origins_and_snapshot_contents(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+    run = tmp_path / 'shared'
+    run.mkdir()
+    sources = []
+    for name in ('a', 'b'):
+        source = tmp_path / name / 'same.ma'
+        source.parent.mkdir()
+        source.write_text(name)
+        sources.append(source)
+    original = scene_session._read_staged_origins
+    def slow_read(root):
+        result = original(root)
+        time.sleep(.1)
+        return result
+    monkeypatch.setattr(scene_session, '_read_staged_origins', slow_read)
+    with ThreadPoolExecutor(2) as executor:
+        staged = list(executor.map(lambda source: scene_session._stage(str(source), run), sources))
+    assert {Path(path).read_text() for path, _ in staged} == {'a', 'b'}
+    origins = original(run)
+    assert len(origins) == 2
+    assert set(origins.values()) == {source.parent.as_posix() for source in sources}
+
+
 def runtime(monkeypatch):
     worker = SimpleNamespace(worker_id='worker-1', process=None)
     events, created, opened = [], [], []

@@ -186,9 +186,10 @@ def test_joints_manage_runs_canonical_actions_in_one_chunk():
     )
     assert receipt["status"] == "SUCCESS"
     assert receipt["output"]["count"] == 4
-    assert cmds.undo_calls == [
-        {"openChunk": True, "chunkName": "maya.rig.joints.manage"}, {"closeChunk": True}
-    ]
+    assert cmds.undo_calls[0] == {'query': True, 'state': True}
+    assert cmds.undo_calls[1]['openChunk'] is True
+    assert cmds.undo_calls[1]['chunkName'].startswith('cgi_joints_manage_')
+    assert cmds.undo_calls[-1] == {'closeChunk': True}
 
 
 def test_joints_manage_rejects_over_limit_before_mutation():
@@ -304,7 +305,7 @@ def test_joints_manage_rejects_missing_limit_key_and_empty_mirror_result():
 def test_new_manifests_validate_without_generating_catalog():
     expected_levels = {
         "framework/inspect/capability.yaml": "live_tested",
-        "joints/manage/capability.yaml": "contract_tested",
+        "joints/manage/capability.yaml": "live_tested",
     }
     for relative, expected_level in expected_levels.items():
         path = ROOT / "src" / "cgi_pipeline" / "capabilities" / "maya" / "rig" / relative

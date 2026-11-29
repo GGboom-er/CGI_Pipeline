@@ -122,7 +122,7 @@ def test_bake_uses_bounded_official_flags_and_reads_back_keys():
     assert cmds.last_bake["animation"] == "objects"
     assert cmds.last_bake["hierarchy"] == "none"
     assert cmds.last_bake["preserveOutsideKeys"] is True
-    assert cmds.undo_calls[0]["openChunk"] is True
+    assert any(call.get("openChunk") for call in cmds.undo_calls)
 
 
 def test_bake_rejects_invalid_work_and_rolls_back_zero_or_bad_readback():

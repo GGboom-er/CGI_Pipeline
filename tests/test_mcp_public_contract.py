@@ -27,23 +27,14 @@ from cgi_pipeline.server.models import (
 )
 from cgi_pipeline.server.tools_operations import EXPOSED_TOOLS
 from cgi_pipeline.server.public_surface import (
-    BASELINE_TOOLS,
     PUBLIC_TOOL_ROLES,
     PUBLIC_TOOL_ROUTES,
 )
 
 
-def test_public_surface_preserves_baseline_and_registered_metadata():
-    assert BASELINE_TOOLS == {
-        "list_apis",
-        "api_help",
-        "execute_api",
-        "execute_batch",
-        "get_task_result",
-        "list_workflows",
-        "pipeline_execute_workflow",
-    }
-    assert BASELINE_TOOLS <= EXPOSED_TOOLS
+def test_public_surface_retires_generic_execution_and_preserves_registered_metadata():
+    assert not {'execute_api', 'execute_batch', 'pipeline_execute_workflow'} & EXPOSED_TOOLS
+    assert {'list_apis', 'api_help', 'list_workflows', 'get_task_result'} <= EXPOSED_TOOLS
     assert set(PUBLIC_TOOL_ROUTES) == set(EXPOSED_TOOLS)
     assert set(PUBLIC_TOOL_ROLES) == set(EXPOSED_TOOLS)
     assert len(EXPOSED_TOOLS) < 40
@@ -65,24 +56,16 @@ def test_api_and_workflow_wait_for_final_results_by_default():
 
 @pytest.mark.parametrize('kind', ['api', 'batch', 'workflow'])
 def test_public_calls_forward_business_and_workspace_projects_separately(kind):
-    class Capture:
-        def tool(self, **metadata):
-            def register(function):
-                setattr(self, metadata['name'], function)
-                return function
-            return register
-    mcp = Capture()
-    tools_operations.register_operation_tools(mcp)
     values = dict(project='ysj', workspace_project='default', business_task_id='PL284', wait=False)
     if kind == 'api':
         params = ExecuteApiInput(api_id='maya.scene.selection.get', **values)
-        function, owner, position = mcp.execute_api, '_submit_api_to_celery', 1
+        function, owner, position = tools_operations.execute_api_tool, '_submit_api_to_celery', 1
     elif kind == 'batch':
         params = ExecuteBatchInput(calls=[{'api_id': 'maya.scene.selection.get', 'params': {}}], **values)
-        function, owner, position = mcp.execute_batch, '_submit_chain', 0
+        function, owner, position = tools_operations.execute_batch_tool, '_submit_chain', 0
     else:
         params = ExecuteWorkflowInput(workflow_id='blender_to_maya_full_build', **values)
-        function, owner, position = mcp.pipeline_execute_workflow, '_submit_workflow', 0
+        function, owner, position = tools_operations.execute_workflow_tool, '_submit_workflow', 0
     with patch.object(tools_operations, owner, return_value={'task_id': 'fixture', 'status': 'SUBMITTED'}) as submit:
         result = asyncio.run(function(params))
     assert result['status'] == 'SUBMITTED'
@@ -92,16 +75,6 @@ def test_public_calls_forward_business_and_workspace_projects_separately(kind):
 
 
 def test_foreground_batch_uses_unique_id_and_complete_context(tmp_path):
-    class _FakeMcp:
-        def tool(self, **metadata):
-            def capture(function):
-                if metadata.get("name") == "execute_batch":
-                    self.execute_batch = function
-                return function
-            return capture
-
-    mcp = _FakeMcp()
-    tools_operations.register_operation_tools(mcp)
     params = ExecuteBatchInput(
         calls=[{"api_id": "maya.scene.selection.get", "params": {}}],
         project="ysj",
@@ -115,7 +88,7 @@ def test_foreground_batch_uses_unique_id_and_complete_context(tmp_path):
         "cgi_pipeline.server.foreground_client.submit_foreground_batch_task",
         return_value={"status": "SUCCESS"},
     ) as submit:
-        result = asyncio.run(mcp.execute_batch(params))
+        result = asyncio.run(tools_operations.execute_batch_tool(params))
 
     assert result["status"] == "SUCCESS"
     assert result["catalog_version"] == catalog_version()
@@ -134,16 +107,6 @@ def test_foreground_batch_uses_unique_id_and_complete_context(tmp_path):
 
 
 def test_execute_api_reuses_current_catalog_version_without_discovery():
-    class _FakeMcp:
-        def tool(self, **metadata):
-            def capture(function):
-                if metadata.get("name") == "execute_api":
-                    self.execute_api = function
-                return function
-            return capture
-
-    mcp = _FakeMcp()
-    tools_operations.register_operation_tools(mcp)
     params = ExecuteApiInput(
         api_id="maya.scene.selection.get",
         expected_catalog_version=catalog_version(),
@@ -154,7 +117,7 @@ def test_execute_api_reuses_current_catalog_version_without_discovery():
         "_submit_api_to_celery",
         return_value={"task_id": "api-direct", "status": "SUBMITTED"},
     ) as submit:
-        result = asyncio.run(mcp.execute_api(params))
+        result = asyncio.run(tools_operations.execute_api_tool(params))
 
     assert result.pop('timings_ms')['dispatch_return_ms'] >= 0
     assert result == {
@@ -168,16 +131,6 @@ def test_execute_api_reuses_current_catalog_version_without_discovery():
 
 def test_execute_api_foreground_submissions_do_not_block_each_other():
     """Different Maya ports must be able to submit concurrently in one MCP loop."""
-    class _FakeMcp:
-        def tool(self, **metadata):
-            def capture(function):
-                if metadata.get("name") == "execute_api":
-                    self.execute_api = function
-                return function
-            return capture
-
-    mcp = _FakeMcp()
-    tools_operations.register_operation_tools(mcp)
     barrier = threading.Barrier(2)
     observed_ports = []
 
@@ -205,7 +158,7 @@ def test_execute_api_foreground_submissions_do_not_block_each_other():
 
     async def run_concurrent_calls():
         return await asyncio.wait_for(
-            asyncio.gather(*(mcp.execute_api(item) for item in params)),
+            asyncio.gather(*(tools_operations.execute_api_tool(item) for item in params)),
             timeout=2,
         )
 
@@ -218,16 +171,6 @@ def test_execute_api_foreground_submissions_do_not_block_each_other():
 
 def test_foreground_wait_is_async_dispatch_plus_capped_wait():
     """A waiting foreground call must not block past the client timeout (Maya can run an hour)."""
-    class _FakeMcp:
-        def tool(self, **metadata):
-            def capture(function):
-                if metadata.get("name") == "execute_api":
-                    self.execute_api = function
-                return function
-            return capture
-
-    mcp = _FakeMcp()
-    tools_operations.register_operation_tools(mcp)
     seen = []
 
     def submit(_api_id, payload):
@@ -239,7 +182,7 @@ def test_foreground_wait_is_async_dispatch_plus_capped_wait():
         params = ExecuteApiInput(api_id="maya.scene.selection.get", execution_mode="foreground",
                                  foreground_port=7123, expected_catalog_version=catalog_version(),
                                  wait=True, wait_timeout_sec=1, params={"seconds": seconds})
-        return asyncio.run(mcp.execute_api(params))
+        return asyncio.run(tools_operations.execute_api_tool(params))
 
     with patch.object(tools_operations, "_submit_api_to_celery", side_effect=submit):
         quick, slow = call(0), call(1.5)
@@ -251,23 +194,13 @@ def test_foreground_wait_is_async_dispatch_plus_capped_wait():
 
 
 def test_execute_api_rejects_stale_contract_before_submission():
-    class _FakeMcp:
-        def tool(self, **metadata):
-            def capture(function):
-                if metadata.get("name") == "execute_api":
-                    self.execute_api = function
-                return function
-            return capture
-
-    mcp = _FakeMcp()
-    tools_operations.register_operation_tools(mcp)
     params = ExecuteApiInput(
         api_id="maya.scene.selection.get",
         expected_catalog_version="stale-version",
         wait=False,
     )
     with patch.object(tools_operations, "_submit_api_to_celery") as submit:
-        result = asyncio.run(mcp.execute_api(params))
+        result = asyncio.run(tools_operations.execute_api_tool(params))
 
     assert result["status"] == "ERROR"
     assert result["error_code"] == "CATALOG_VERSION_STALE"
@@ -277,22 +210,12 @@ def test_execute_api_rejects_stale_contract_before_submission():
 
 
 def test_execute_batch_rejects_stale_contract_before_validation():
-    class _FakeMcp:
-        def tool(self, **metadata):
-            def capture(function):
-                if metadata.get("name") == "execute_batch":
-                    self.execute_batch = function
-                return function
-            return capture
-
-    mcp = _FakeMcp()
-    tools_operations.register_operation_tools(mcp)
     params = ExecuteBatchInput(
         calls=[{"api_id": "not.a.real.api", "params": {}}],
         expected_catalog_version="stale-version",
     )
     with patch.object(tools_operations, "_submit_chain") as submit:
-        result = asyncio.run(mcp.execute_batch(params))
+        result = asyncio.run(tools_operations.execute_batch_tool(params))
 
     assert result["status"] == "ERROR"
     assert result["error_code"] == "CATALOG_VERSION_STALE"
@@ -319,17 +242,8 @@ def test_execute_batch_rejects_call_count_above_limit():
     assert error["type"] == "too_long"
 
 
-def _registered_operation_tool(name):
-    class FakeMcp:
-        def tool(self, **metadata):
-            def capture(function):
-                setattr(self, metadata["name"], function)
-                return function
-            return capture
-
-    mcp = FakeMcp()
-    tools_operations.register_operation_tools(mcp)
-    return getattr(mcp, name)
+def _operation_backend(name):
+    return getattr(tools_operations, name + '_tool')
 
 
 @pytest.mark.parametrize("tool_name", ["execute_api", "execute_batch"])
@@ -360,7 +274,7 @@ def test_service_execution_rejects_invalid_context_before_side_effects(tool_name
         patch("cgi_pipeline.server.foreground_client.submit_foreground_task", return_value={"status": "SUCCESS"}) as foreground_api,
         patch("cgi_pipeline.server.foreground_client.submit_foreground_batch_task", return_value={"status": "SUCCESS"}) as foreground_batch,
     ):
-        result = asyncio.run(_registered_operation_tool(tool_name)(params))
+        result = asyncio.run(_operation_backend(tool_name)(params))
 
     assert result["status"] == "ERROR"
     assert result["error_code"] == error_code
@@ -371,7 +285,10 @@ def test_service_execution_rejects_invalid_context_before_side_effects(tool_name
 
 
 @pytest.mark.parametrize("mode", ["background", "foreground"])
-def test_valid_service_execution_retains_existing_dispatch_paths(mode):
+def test_valid_service_execution_retains_existing_dispatch_paths(mode, monkeypatch):
+    from cgi_pipeline.core import runtime_version
+    monkeypatch.setattr(runtime_version, 'worker_version',
+                        lambda lease=None: {'pid': 123, 'version': runtime_version.LOADED_VERSION})
     sent_tasks = []
     celery = SimpleNamespace(send_task=lambda *args, **kwargs: sent_tasks.append((args, kwargs)))
     payload = {"params": {}, "context": {"execution_mode": mode, "foreground_port": 7123}}
@@ -412,7 +329,7 @@ def test_service_execution_checks_the_registered_api_mode_before_dispatch(tool_n
         patch.object(tools_operations, "_submit_chain") as chain,
         patch("cgi_pipeline.server.foreground_client.submit_foreground_batch_task", return_value={"status": "SUCCESS"}) as foreground,
     ):
-        result = asyncio.run(_registered_operation_tool(tool_name)(params))
+        result = asyncio.run(_operation_backend(tool_name)(params))
 
     assert result["status"] == "ERROR"
     assert result["error_code"] == "API_CONTRACT_ERROR"
@@ -640,6 +557,14 @@ def test_server_instructions_document_long_workflow_recovery():
     assert "PROGRESS keeps the task_id" in instructions
     assert "waits server-side" in instructions
     assert "do not resubmit" in instructions
+
+
+def test_server_instructions_do_not_tell_independent_foreground_tasks_to_wait_for_workspace():
+    instructions = server._build_instructions()
+    assert 'may share the same workspace concurrently' in instructions
+    assert 'concurrently in the same workspace; resident calls share one scene' in instructions
+    assert 'Duplicate operation delivery is fenced separately' in instructions
+    assert 'Same-workspace execution stays serial.' not in instructions
 
 
 def _audit_context(tool_name="list_apis", fastmcp_context=None, meta=None, arguments=None):

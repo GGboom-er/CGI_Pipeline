@@ -1,5 +1,5 @@
 api_id: pipeline.pipeline.package_textures
-version: 1.0.1
+version: 1.2.0
 name: 打包材质贴图到沙盒
 executor: pipeline
 capability: pipeline.file
@@ -43,11 +43,11 @@ statuses: [SUCCESS, ERROR, BLOCKED]
 errors:
   API_OPERATION_ERROR: 输入格式、缺失依赖、路径冲突或复制失败，详见回执。
 recovery:
-- 缺失依赖先修复服务器源路径再重试。不会输出成功的材质 JSON。
+- 缺图按通道降级并写入 warnings。读取源图路径以定位需要补充的图。
 - 目标已存在不同内容时使用新的沙盒贴图目录。
 help:
-  summary: 仅按材质 JSON 中实际引用的 Color/Alpha 路径打包贴图，不扫描源目录，不启动 DCC。
-  usage: execute_api(pipeline.pipeline.package_textures, params={materials_path, output_path, texture_dir})
+  summary: 按材质 JSON 中颜色节点图、Color/Alpha 实际引用的路径打包贴图，不扫描源目录，不启动 DCC。
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 转换并打包资产时插在提取材质之后、Maya 赋材之前。普通转换不调用。
   safety: 服务器源及输入 JSON 只读，所有输出限制在当前任务沙盒内。
 tests:

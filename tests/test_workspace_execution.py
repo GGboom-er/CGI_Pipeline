@@ -44,6 +44,9 @@ def runtime(root, monkeypatch):
     monkeypatch.setattr(internals, 'AUDIT_DIR', root)
     monkeypatch.setattr(internals, '_ensure_worker', lambda *args: (True, 'ready'))
     monkeypatch.setattr('cgi_pipeline.core.service_manager.start_redis', lambda: True)
+    from cgi_pipeline.core import runtime_version
+    monkeypatch.setattr(runtime_version, 'worker_version',
+                        lambda lease=None: {'pid': 123, 'version': runtime_version.LOADED_VERSION})
     fake_app = SimpleNamespace(send_task=lambda name, args, **kwargs: pending.append((name, args[0])),
                                AsyncResult=lambda task_id: SimpleNamespace(state='PENDING'))
     monkeypatch.setattr('cgi_pipeline.core.service_manager.get_celery_app', lambda: fake_app)
@@ -55,30 +58,27 @@ def runtime(root, monkeypatch):
 
     async def wait(task_id, *args):
         name, payload = pending.pop(0)
-        operation = getattr(tasks, name.rsplit('.', 1)[-1])
+        # This broker fixture executes in-process, with no temporary slot to allocate.
+        # The scheduler and its lease cleanup are exercised in test_workflow_runtime.
+        if name == 'cgi_pipeline.core.workflow_runtime.run':
+            operation = tasks.execute_workflow
+        else:
+            operation = getattr(tasks, name.rsplit('.', 1)[-1])
         result = operation.run(payload)
         recovered = internals.get_task_result(task_id)
         assert recovered.get('workspace_id') == result.get('workspace_id')
         return recovered
     monkeypatch.setattr(tools_operations, '_wait_for_task', wait)
 
-    class MCP:
-        def tool(self, **metadata):
-            def decorate(function):
-                setattr(self, metadata['name'], function)
-                return function
-            return decorate
-    mcp = MCP()
-    tools_operations.register_operation_tools(mcp)
     return SimpleNamespace(root=root, source=source, worker=worker, opened=opened, calls=calls,
-                           pending=pending, mcp=mcp)
+                           pending=pending, core=tools_operations)
 
 
 def execute(runtime, **values):
     if (not values.get('workspace_id') and not values.get('business_task_id')
             and not values.get('source_path')):
         values.setdefault('scene_action', 'open')
-    return asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(api_id='maya.scene.selection.get', **values)))
+    return asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(api_id='maya.scene.selection.get', **values)))
 
 
 def test_workflow_cancellation_propagates_with_partial_results_and_report(runtime, monkeypatch):
@@ -102,7 +102,7 @@ def test_workflow_cancellation_propagates_with_partial_results_and_report(runtim
         {'step_id': 'first', 'api_id': 'maya.scene.selection.get', 'parameters': {}},
         {'step_id': 'second', 'api_id': 'maya.scene.selection.get', 'parameters': {}},
     ]})
-    result = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    result = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         workflow_id='isolated-cancel', workspace_id=first['workspace_id'])))
     assert result['status'] == 'CANCELLED', result
     assert len(runtime.calls) == 1
@@ -124,7 +124,7 @@ def test_native_batch_finishes_inflight_calls_without_false_cancellation(runtime
         return original(values, atomic)
 
     runtime.worker.run_batch = request_during_batch
-    result = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(calls=[
+    result = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(calls=[
         {'api_id': 'ue.editor.python.execute', 'params': {'port': 59201, 'code': 'result = 1'}},
         {'api_id': 'ue.editor.python.execute', 'params': {'port': 59201, 'code': 'result = 2'}},
     ])))
@@ -136,8 +136,8 @@ def test_native_batch_finishes_inflight_calls_without_false_cancellation(runtime
 @pytest.mark.parametrize('batch', [False, True])
 def test_background_query_requires_target_before_directory_or_dispatch(runtime, api_id, batch):
     params = {'cache_group': 'fixture'} if api_id.startswith('blender.') else {}
-    result = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(calls=[{'api_id': api_id, 'params': params}])) if batch else
-                         runtime.mcp.execute_api(ExecuteApiInput(api_id=api_id, params=params)))
+    result = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(calls=[{'api_id': api_id, 'params': params}])) if batch else
+                         runtime.core.execute_api_tool(ExecuteApiInput(api_id=api_id, params=params)))
     assert result['error_code'] == 'SCENE_TARGET_REQUIRED'
     assert runtime.pending == [] and runtime.calls == []
     assert not (runtime.root / 'projects').exists()
@@ -150,7 +150,7 @@ def test_background_query_requires_target_before_directory_or_dispatch(runtime, 
     ('maya.animation.retarget.transfer', {'mapping': {}, 'frames': [1]}),
 ])
 def test_background_inspect_preview_requires_target_independently_of_access(runtime, api_id, params):
-    result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(api_id=api_id, params=params)))
+    result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(api_id=api_id, params=params)))
     assert result.get('error_code') == 'SCENE_TARGET_REQUIRED', result
     assert runtime.pending == [] and runtime.calls == []
     assert not (runtime.root / 'projects').exists()
@@ -159,18 +159,19 @@ def test_background_inspect_preview_requires_target_independently_of_access(runt
 @pytest.mark.parametrize('batch', [False, True])
 def test_apply_still_initializes_an_isolated_scene_and_mixed_batch_remains_allowed(runtime, batch):
     call = {'api_id': 'maya.asset.maya_master_cleanup', 'params': {'mode': 'fix'}}
-    result = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(calls=[
+    result = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(calls=[
         call, {'api_id': 'maya.scene.selection.get', 'params': {}},
-    ]))) if batch else asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(**call)))
+    ]))) if batch else asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(**call)))
     assert result['status'] in ('SUCCESS', 'CHAIN_SUCCESS'), result
     assert Path(result['run_dir']).is_dir()
     assert len(runtime.opened) == 1
     assert len(runtime.calls) == (2 if batch else 1)
 
 
-def test_pipeline_compare_business_file_write_allocates_workspace_without_dcc_open(runtime):
-    result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(
-        api_id='pipeline.pipeline.pipeline_compare_asset')))
+def test_pipeline_compare_report_write_allocates_workspace_without_dcc_open(runtime):
+    result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(
+        api_id='pipeline.asset.write_compare_result', params={'output_path': str(runtime.root / 'compare.json'),
+            'compare_result': {'schema_version': 'compare_result.v1', 'compare': {}}})))
     assert result['status'] == 'SUCCESS', result
     assert Path(result['run_dir']).is_dir()
     assert Path(result['report_path']).is_file()
@@ -185,7 +186,7 @@ def test_pipeline_compare_business_file_write_allocates_workspace_without_dcc_op
 @pytest.mark.parametrize('business_task_id', [None, 'PL251'])
 def test_default_session_calls_keep_audit_without_directories(runtime, api_id, params, business_task_id):
     before = {p for p in runtime.root.rglob('*') if p.is_dir()}
-    results = [asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(api_id=api_id, params=params, business_task_id=business_task_id)))
+    results = [asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(api_id=api_id, params=params, business_task_id=business_task_id)))
                for _ in range(2)]
     assert all(row['status'] == 'SUCCESS' for row in results), results
     assert len(runtime.calls) == 2
@@ -206,7 +207,7 @@ def test_default_session_calls_keep_audit_without_directories(runtime, api_id, p
 def test_default_ue_batch_has_no_workspace_and_each_receipt_survives(runtime, native_batch, business_task_id):
     if not native_batch:
         del runtime.worker.run_batch
-    result = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(business_task_id=business_task_id, calls=[
+    result = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(business_task_id=business_task_id, calls=[
         {'api_id': 'ue.editor.python.execute', 'params': {'port': 59201, 'code': 'result = 1'}},
         {'api_id': 'ue.editor.python.execute', 'params': {'port': 59201, 'code': 'result = 2'}},
     ])))
@@ -226,7 +227,7 @@ def test_audit_only_transport_failure_is_terminal_without_retry_or_directory(run
         calls.append(payload)
         raise RuntimeError('connection lost after dispatch')
     runtime.worker.run_api = fail
-    result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(
+    result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(
         api_id='ue.editor.python.execute', params={'port': 59201, 'code': 'result = 1'})))
     assert result['status'] == 'ERROR', result
     assert len(calls) == 1
@@ -237,7 +238,7 @@ def test_audit_only_transport_failure_is_terminal_without_retry_or_directory(run
 
 def test_session_call_can_join_explicit_workspace(runtime):
     first = execute(runtime, source_path=str(runtime.source))
-    result = asyncio.run(runtime.mcp.execute_api(ExecuteApiInput(
+    result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(
         api_id='pipeline.session.discover', workspace_id=first['workspace_id'])))
     assert result['workspace_id'] == first['workspace_id']
     assert result['run_dir'] == first['run_dir']
@@ -253,7 +254,7 @@ def test_public_api_batch_workflow_share_scene_and_independent_reports(runtime, 
     second = execute(runtime, workspace_id=wid)
     assert second['receipt']['output']['value'] == 42
     assert second['scene_session']['status'] == 'REUSED'
-    batch = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(workspace_id=wid, calls=[
+    batch = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(workspace_id=wid, calls=[
         {'api_id': 'maya.scene.selection.get', 'params': {}},
         {'api_id': 'maya.scene.selection.get', 'params': {}},
     ])))
@@ -263,7 +264,7 @@ def test_public_api_batch_workflow_share_scene_and_independent_reports(runtime, 
         {'api_id': 'pipeline.pipeline.resolve_asset_files', 'step_id': 'resolve_asset', 'parameters': {'category': 'chr'}},
         {'step_id': 'last', 'api_id': 'maya.scene.selection.get', 'parameters': {}},
     ]})
-    workflow = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(workflow_id='isolated-test', workspace_id=wid)))
+    workflow = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(workflow_id='isolated-test', workspace_id=wid)))
     assert workflow['status'] == 'WORKFLOW_SUCCESS', workflow
     assert len(runtime.opened) == 1
     assert runtime.worker.value == 42
@@ -282,12 +283,12 @@ def test_public_operations_reuse_business_task_workspace_without_manual_workspac
     first = execute(runtime, business_task_id='PL251', source_path=str(runtime.source))
     runtime.worker.value = 31
     second = execute(runtime, business_task_id='PL251')
-    batch = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(
+    batch = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(
         business_task_id='PL251', calls=[{'api_id': 'maya.scene.selection.get'}])))
     monkeypatch.setattr('cgi_pipeline.core.workflow_engine.load_workflow', lambda workflow_id: {
         'steps': [{'step_id': 'read', 'api_id': 'maya.scene.selection.get', 'parameters': {}}],
     })
-    workflow = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    workflow = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         business_task_id='PL251', workflow_id='isolated-test')))
     results = [first, second, batch, workflow]
     assert all('workspace_id' in row for row in results), results
@@ -313,7 +314,7 @@ def test_reused_workspace_preserves_operation_asset_name_for_workflow_resolver(r
         'source_resolution': {'category': 'chr', 'pipeline': 'tex'},
         'steps': [{'step_id': 'inspect', 'api_id': 'maya.scene.selection.get', 'parameters': {}}],
     })
-    submitted = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(
+    submitted = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(
         workflow_id='asset-name-regression', business_task_id='PL270', wait=False, **asset_fields)))
     assert submitted['status'] == 'SUBMITTED', submitted
     _, queued = runtime.pending[-1]
@@ -378,9 +379,9 @@ def test_lost_scene_returns_specific_failure_without_replay(runtime, monkeypatch
     if kind == 'api':
         result = execute(runtime, workspace_id=first['workspace_id'])
     elif kind == 'batch':
-        result = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(workspace_id=first['workspace_id'], calls=[{'api_id': 'maya.scene.selection.get'}])))
+        result = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(workspace_id=first['workspace_id'], calls=[{'api_id': 'maya.scene.selection.get'}])))
     else:
-        result = asyncio.run(runtime.mcp.pipeline_execute_workflow(ExecuteWorkflowInput(workspace_id=first['workspace_id'], workflow_id='isolated-test')))
+        result = asyncio.run(runtime.core.execute_workflow_tool(ExecuteWorkflowInput(workspace_id=first['workspace_id'], workflow_id='isolated-test')))
     assert result['status'] in ('ERROR', 'WORKFLOW_ABORTED'), result
     assert result['error_code'] == 'WORKSPACE_SCENE_UNAVAILABLE', result
     assert len(runtime.calls) == len(runtime.opened) == 1
@@ -410,7 +411,7 @@ def test_foreground_business_link_does_not_create_file_workspace(runtime, monkey
     if kind == 'api':
         result = execute(runtime, business_task_id='PL251', execution_mode='foreground', foreground_port=7123)
     else:
-        result = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(
+        result = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(
             business_task_id='PL251', execution_mode='foreground', foreground_port=7123,
             calls=[{'api_id': 'maya.scene.selection.get'}])))
     recovered = internals.get_task_result(result['task_id'])
@@ -433,7 +434,7 @@ def test_explicit_foreground_workspace_keeps_native_audit_receipts_and_report(ru
     if kind == 'api':
         result = execute(runtime, workspace_id=first['workspace_id'], execution_mode='foreground', foreground_port=7123)
     else:
-        result = asyncio.run(runtime.mcp.execute_batch(ExecuteBatchInput(workspace_id=first['workspace_id'], execution_mode='foreground', foreground_port=7123,
+        result = asyncio.run(runtime.core.execute_batch_tool(ExecuteBatchInput(workspace_id=first['workspace_id'], execution_mode='foreground', foreground_port=7123,
             calls=[{'api_id': 'maya.scene.selection.get'}, {'api_id': 'maya.scene.selection.get'}])))
     recovered = internals.get_task_result(result['task_id'])
     assert recovered['status'] == 'SUCCESS', recovered
@@ -446,3 +447,13 @@ def test_explicit_foreground_workspace_keeps_native_audit_receipts_and_report(ru
     assert 'maya.scene.selection.get' in report and '77' in report
     assert len(runtime.opened) == 1
     assert len(list((runtime.root / 'projects' / 'default').iterdir())) == 1
+
+
+def test_pipeline_compare_reads_without_allocating_workspace_or_opening_dcc(runtime):
+    result = asyncio.run(runtime.core.execute_api_tool(ExecuteApiInput(
+        api_id='pipeline.pipeline.pipeline_compare_asset',
+        params={'input_source': str(runtime.source), 'input_target': str(runtime.source)})))
+    assert result['status'] == 'SUCCESS', result
+    assert not result.get('run_dir')
+    assert not (runtime.root / 'projects').exists()
+    assert runtime.opened == []

@@ -42,7 +42,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {MAYA_RIG_CONSTRAINTS_MANAGE_FAILED: "Validation, native mutation, target readback, or rollback failed."}
 recovery: [Use existing long paths and a supported constraint type, then retry.]
-help: {summary: Create, weight, and delete common native Maya rig constraints., usage: "execute_api(maya.rig.constraints.manage, params={action, drivers, driven})", scenario: Connect controls and rig nodes through a stable non-selection API., safety: Target order and node type are read back before success.}
+help: {summary: Create, weight, and delete common native Maya rig constraints., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Connect controls and rig nodes through a stable non-selection API., safety: Target order and node type are read back before success.}
 tests: {contract: tests/test_maya_rig_p1_batch3.py, smoke: Maya 2025.3 foreground create/weight/delete then undo.}
 implementation: {status: implemented}
 verification: {level: contract_tested, evidence: [tests/test_maya_rig_p1_batch3.py]}

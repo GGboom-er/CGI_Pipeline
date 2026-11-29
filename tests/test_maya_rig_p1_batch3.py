@@ -385,6 +385,13 @@ class ControlCmds(FakeBase):
     def getAttr(self, plug, **kwargs):
         if ".cgiGuide" in plug: return self.metadata[tuple(plug.rsplit(".", 1))]
         return super().getAttr(plug, **kwargs)
+    def rename(self, node, target):
+        parent = node.rsplit("|", 1)[0]
+        renamed = parent + "|" + target.lstrip(":")
+        self.nodes[renamed] = self.nodes.pop(node)
+        self.shapes[parent] = [renamed if s == node else s for s in self.shapes[parent]]
+        return renamed
+
     def arclen(self, curve): return 5.0
 
 def test_control_and_guide_creation_are_atomic_and_read_back():
@@ -395,12 +402,14 @@ def test_control_and_guide_creation_are_atomic_and_read_back():
          "color_index": 6, "lock_attrs": ["sx", "sy", "sz"]}, context,
     )
     assert control["status"] == "SUCCESS" and len(control["output"]["offset_groups"]) == 2
+    assert cmds.shapes[control["output"]["control"]] == ["|mouth_ctl|mouth_ctlShapes"]
     guide = rig_control_ops.create_controls(
         {"kind": "guide_curve", "name": "browGuide", "degree": 1,
          "points": [[0, 0, 0], [1, 0, 0]], "cluster_id": "brow.L",
          "display_color_rgb": [0.1, 0.4, 0.8]}, context,
     )
     assert guide["status"] == "SUCCESS" and guide["output"]["arc_length"] == 5.0
+    assert cmds.shapes[guide["output"]["transform"]] == ["|browGuide|browGuideShape"]
 
 def test_control_invalid_data_never_opens_undo_chunk():
     cmds = ControlCmds()
@@ -436,4 +445,5 @@ def test_all_seven_manifests_validate_as_contract_tested():
         path = ROOT / "src/cgi_pipeline/capabilities/maya/rig" / relative / "capability.yaml"
         spec = validate_spec(yaml.safe_load(path.read_text(encoding="utf-8")), str(path))
         assert spec["implementation"]["status"] == "implemented"
-        assert spec["verification"]["level"] == "contract_tested"
+        expected = 'live_tested' if relative in {'controls/create', 'deformers/manage'} else 'contract_tested'
+        assert spec["verification"]["level"] == expected

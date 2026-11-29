@@ -53,7 +53,7 @@ errors:
 recovery: [Use get_task_result with the original control operation ID; a prepared operation without a commit returns attention and must not be replayed.]
 help:
   summary: Relocate a sealed idle stable workspace with original operation recovery and exact member preservation.
-  usage: execute_api(pipeline.workspace.relocate, params={mode,source_project,target_project,business_task_id,manifest_relpath,manifest_sha256,activity_relpath,activity_sha256})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Change workspace storage while preserving the business project and immutable historical receipts.
   safety: No generic overwrite or recursive merge, no DCC mutation, runtime release or automatic allocation policy change. Human scope confirmation is limited to exact unregistered non-CGI Maya or Blender process identities and never overrides readable scene or reference ownership; missing, changed or expired coverage is refused.
 tests: {contract: tests/test_workspace_relocation.py}

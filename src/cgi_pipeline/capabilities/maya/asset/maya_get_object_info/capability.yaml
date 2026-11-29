@@ -62,7 +62,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 读取一个 Maya DAG 对象的路径、UUID、变换、mesh 统计、材质、历史及相机或关节信息；transform 使用首个非 intermediate mesh，直接 shape 检查自身。
-  usage: "execute_api(maya.asset.maya_get_object_info, params={node: '|root|head'})"
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 绑定前检查、节点拓扑审计和响应测试前后快照。
   safety: 只读，不修改场景；短名解析到多个节点时拒绝执行。shapes 保留所有子 shape；mesh 为首个适用 shape 的统计而非多 shape 汇总。字段读取失败返回 null、query_errors 和 PARTIAL，不将失败伪装为零或空数组。真实空mesh可返回零拓扑及Maya原生极值bounding_box哨兵；零拓扑时不将该bbox解释为有效空间范围。
 tests:

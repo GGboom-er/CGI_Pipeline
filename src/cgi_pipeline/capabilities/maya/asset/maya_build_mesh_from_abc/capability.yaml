@@ -1,5 +1,5 @@
 api_id: maya.asset.maya_build_mesh_from_abc
-version: 1.0.3
+version: 1.0.4
 name: PyAlembic → Maya Mesh 构建
 executor: maya
 capability: modeling.geometry
@@ -13,7 +13,7 @@ targets:
 access: write
 effects:
   file_read: Reads the supplied Alembic archive.
-  scene_write: Creates and names meshes and DAG hierarchy and assigns the default shading group; no atomic rollback guarantee.
+  scene_write: Creates and names meshes and DAG hierarchy and optionally assigns the default shading group; no atomic rollback guarantee.
 execution_modes:
 - local
 - background
@@ -28,6 +28,10 @@ inputs:
     type: string
     default: ''
     description: ABC 文件绝对路径（必填）
+  assign_default_material:
+    type: boolean
+    default: true
+    description: Assign the initial shading group for standalone mesh builds. Full Blender conversions assign source materials directly.
   mesh_filter:
     type: array
     default: []
@@ -64,7 +68,7 @@ recovery:
 - 执行失败可能留下部分构建结果；从干净场景重跑，不把异常结果保存为成功交付。
 help:
   summary: 使用 PyAlembic 读取 ABC，在 Maya 中构建完整拓扑、UV 与变换到正确空间的作者角点法线，还原 DAG 层级。仅合法缺失法线允许 Maya 生成；必要写入失败报错。支持全量构建和 mesh_filter。
-  usage: execute_api(maya.asset.maya_build_mesh_from_abc, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 使用 PyAlembic 读取 ABC 拓扑数据，在 Maya 中用 OpenMaya MFnMesh.create 纯数据构建 mesh（含 UV），还原 DAG 层级。不走 Maya import 命令。支持全量构建和按 mesh_filter 过滤构建。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

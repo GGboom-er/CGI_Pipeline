@@ -23,6 +23,18 @@ def test_two_region_sources_share_one_output():
     assert report.output_sources(decision)=={'role_feathers':['a','b']}
 
 
+def test_mixed_chain_sources_stay_until_verified_finalization():
+    source, decision = candidate()
+    source['meshes'] = source['meshes'][:1]
+    source['meshes'][0]['deformers'] = [{'type':'skinCluster'}, {'type':'wrap'}]
+    decision['region_entries'] = decision['region_entries'][:1]
+    decision['retain_sources'] = False
+    with pytest.raises(ValueError, match='retained until verified finalization'):
+        plan.validate(source, decision)
+    decision['retain_sources'] = True
+    assert plan.validate(source, decision)['changed'] == ['a']
+
+
 @pytest.mark.parametrize('key,value',[('parent','|other'),('visibility_signature','other'),
     ('blendshapes',['expression']),('memberships',{'component_sets':['set1']})])
 def test_incompatible_shared_output_is_rejected(key,value):

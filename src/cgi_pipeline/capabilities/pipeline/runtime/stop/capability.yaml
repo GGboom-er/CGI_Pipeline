@@ -1,0 +1,47 @@
+api_id: pipeline.runtime.stop
+version: 1.2.0
+executor: pipeline
+capability: pipeline.runtime
+operation: stop
+execution_strategy: control
+stages: [pipeline]
+targets: [host_runtime]
+access: destructive
+effects:
+  host_state_write: Closes one exact owned DCC and retains the workspace worker and all sibling DCCs.
+  file_write: Persists the process exit receipt and updates admission state.
+execution_modes: [background]
+surfaces: [service]
+modes: [apply]
+inputs:
+  delivery_path: {type: string, default: '', description: "Accepted final Maya file to verify immediately before owned shutdown."}
+  verified_sha256: {type: string, default: '', description: "Final task acceptance digest paired with delivery_path."}
+  project: {type: string, required: true, description: Workspace storage project.}
+  workspace_id: {type: string, required: true, description: Owning workspace.}
+  runtime_id: {type: string, required: true, description: Runtime ID from start or status.}
+  generation: {type: string, required: true, description: Exact runtime generation.}
+  host: {type: string, required: true, choices: [maya, blender, ue], description: Target DCC.}
+  worker_id: {type: string, required: true, description: Exact host worker ID from start or status.}
+  discard: {type: boolean, default: false, description: Abandon unsaved changes on the target only.}
+preconditions: [Runtime has no active or pending work. Unsaved or unknown state requires explicit discard.]
+idempotent: true
+outputs:
+  runtime: Exact runtime identity.
+  stopped: Whether the target exited.
+  released: False because the runtime stays allocated.
+  hosts: Matched host exit evidence or dirty-state refusal.
+statuses: [SUCCESS, BLOCKED, NEEDS_ATTENTION, ERROR]
+errors:
+  RUNTIME_HOST_EXIT_FAILED: Non-clean host exit.
+  RUNTIME_HOST_NOT_FOUND: No host matches the requested identity.
+  RUNTIME_HOST_DIRTY: Target has dirty or unknown scene state.
+recovery: [Inspect the returned host evidence. Release the workspace when all work is done.]
+help:
+  summary: Close one exact managed DCC process and keep its workspace available.
+  usage: Pass the host and worker_id from start with its workspace and runtime identity.
+  scenario: Close Blender while continuing in Maya in the same workspace.
+  safety: Generation and worker identity are fenced before closing. No busy runtime is interrupted.
+tests: {contract: tests/test_runtime_control.py}
+handler: cgi_pipeline.capabilities.pipeline.runtime.handler:stop
+implementation: {status: implemented}
+verification: {level: contract_tested, evidence: [tests/test_runtime_control.py]}

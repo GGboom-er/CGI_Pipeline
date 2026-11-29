@@ -21,7 +21,7 @@
 | 执行原子动作 | `execute_api` |
 | 执行同 DCC 字面批次 | `execute_batch` |
 | 执行组合流程 | `pipeline_execute_workflow` |
-| 查任务 | Dashboard `/api/tasks/{task_id}` 或 MCP workflow 查询 |
+| 查任务 | `get_task_result(task_id)`（API 与 workflow 都用它恢复终态；Dashboard `/api/tasks/{task_id}` 只供人看） |
 
 ## 验证边界
 

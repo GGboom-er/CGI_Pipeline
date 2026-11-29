@@ -1,0 +1,63 @@
+api_id: pipeline.gui_session.manage
+version: 1.3.0
+executor: pipeline
+capability: pipeline.gui_session
+operation: manage
+stages: [pipeline]
+targets: [host_session]
+access: write
+effects:
+  service_read: Inspects only the exact session-owned process, listening port and separate desktop windows.
+  host_state_write: Starts one Maya GUI on a newly created Windows desktop without switching the input desktop. Stop asks only the owned Maya, through its exact port, to quit after it confirms no unsaved changes (or explicit discard); never stops or activates another process.
+  file_write: Records session ownership and creates a fresh isolated Maya profile in the bound task workspace; a refused stop records idle_release.json in the session directory.
+execution_modes: [background]
+surfaces: [service]
+modes: [apply]
+inputs:
+  delivery_path: {type: string, default: '', description: "Accepted final Maya file to verify immediately before owned shutdown."}
+  verified_sha256: {type: string, default: '', description: "Final task acceptance digest paired with delivery_path."}
+  action: {type: string, required: true, choices: [start, status, stop, reconcile], description: "Start, inspect or stop an owned session, or reconcile one whose recorded Maya and desktop holder are both confirmed absent."}
+  session_id: {type: string, default: '', description: "Exact session ID returned by start; required for status, stop and reconcile."}
+  discard: {type: boolean, default: false, description: "Stop only. Quit even with unsaved changes; use only when the user chose to abandon them."}
+  approved_packages: {type: array, default: [], description: Explicitly approved Notes Maya package IDs with registered plugin binaries.}
+  maya_version: {type: string, default: '2025', description: Maya version for the approved package paths.}
+preconditions:
+- Windows interactive window station; user desktop is never switched or activated.
+- An existing CGI task workspace is required; each session has its own profile and ownership record.
+- Status reports a listening port only after matching it to the exact Maya PID and creation time; this does not prove command protocol readiness.
+- Stop requires the exact owned Maya listening on its port. One main-thread query reads cmds.file(modified) and schedules a normal cmds.quit only when clean or discard=true, then waits for both Maya and the desktop holder to exit; no force termination is provided here.
+- Sessions are also listed by pipeline.runtime.status; its idle reaper stops clean sessions unused for CGI_RUNTIME_IDLE_TIMEOUT_MIN (default 30) and only records dirty ones.
+- Reconcile never terminates a process and only records LOST when both exact Maya and helper identities are confirmed absent; exit code remains unknown.
+idempotent: false
+outputs:
+  session_id: Exact session identity for later status.
+  state: STARTING, PORT_LISTENING, EXITED, ERROR, LOST or UNKNOWN.
+  stopped: Stop only. Both owned processes were confirmed exited.
+  dirty: Stop only. Fresh unsaved-change state read before quitting.
+  discarded: Stop only. Unsaved changes were abandoned by explicit discard.
+  idle_release_blocked: Stop refused for unsaved changes; time, idle_since and scene of the refusal.
+  maya: Owned Maya process identity and exact listening port when observed.
+  helper: Owned desktop-holder process identity.
+  windows: Read-only titles of windows owned by this Maya on its separate desktop.
+  profile: Isolated Maya preference directory.
+  exit_status: Verified terminal Maya shutdown outcome, independent from stopped.
+  shutdown_ack: Verified native quit request for the exact PID.
+  crash_files: Crash files from the session-specific temporary directory.
+  exit_code: Actual Maya exit code after the holder has observed process exit.
+statuses: [SUCCESS, BLOCKED, ERROR]
+errors:
+  GUI_SESSION_EXIT_FAILED: Exit failed or could not be confirmed by native acknowledgement and OS exit code.
+  GUI_SESSION_FAILED: Session startup, inspection or stop failed; retain session ID and inspect state before retrying.
+  GUI_SESSION_DIRTY: The owned Maya has unsaved changes and was left open.
+recovery: [Never replay a start with an unknown outcome; inspect the exact session and reconcile only after both recorded processes are confirmed absent. Stop a live session with action=stop; save first, or pass discard=true only when the user abandons the changes.]
+help:
+  summary: Start, inspect or stop one owned Maya GUI on an independent Windows desktop.
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: Provide an isolated real Maya viewport without switching the user desktop, and close it when the task no longer needs it.
+  safety: No source scene is opened or saved and no other process is closed; listening alone does not certify GUI readiness. Stop never closes unsaved work without explicit discard.
+tests: {contract: tests/test_gui_session.py}
+handler: cgi_pipeline.capabilities.pipeline.gui_session.handler:execute
+implementation: {status: implemented}
+verification:
+  level: contract_tested
+  evidence: [tests/test_gui_session.py]

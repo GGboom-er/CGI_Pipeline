@@ -1,5 +1,5 @@
 api_id: blender.asset.blender_extract_materials
-version: 1.0.2
+version: 1.9.0
 name: blender_extract_cache_materials
 executor: blender
 capability: lookdev.material
@@ -12,8 +12,8 @@ targets:
 access: write
 effects:
   scene_read: Reads materials and texture assignments.
-  file_read: Reads image paths. S-drive textures use only the exact same relative path on X; absent X files are omitted from texture output.
-  file_write: Creates the output directory and writes the business _materials.json.
+  file_read: Reads the corresponding 1K and Master texture paths. S-drive references are resolved on X only.
+  file_write: Writes only the business _materials.json. The binding workflow does not produce texture files.
 execution_modes:
 - local
 - background
@@ -32,9 +32,17 @@ inputs:
     type: string
     description: 必填。要采集的 Blender 根对象名，由项目配置或 workflow 传入。
     required: true
+  preserve_preview_appearance:
+    type: boolean
+    default: false
+    description: 底色取主图或代表色。图片驱动的透明度与自发光保留可迁移的节点和 UV 运算，无法迁移这两类图片效果时报告具体材质并停止。
 preconditions:
 - 项目配置通过统一 config/{project}_config.json 接口加载。
 - 后台模式由 CGI Worker 打开或复用对应 DCC 场景。
+- 面编号、UV 和 material_index 读取 obj.data 基础网格，材质从对象材质槽解析；不经过修改器求值，与 ABC 基础网格导出保持一致。
+- 对原网格明确驱动的可见 Geometry Nodes 发束，沿 Object Info 到活动输出核对统一 Set Material，取其可核实的代表底色返回原发片面号；有冲突则报告相应部件。
+- 程序化底色不展开着色网络。图片驱动的透明度与自发光可保留反相；纯程序化透明度使用可求得的常量或 Alpha 默认值，发光仅保留可求得的常量。
+- 图片效果图使用与 ABC 一致的活动 UV。绑定阶段只引用既有贴图。
 idempotent: false
 outputs:
   output_path: Actual operation output path; present only when this branch produces
@@ -58,8 +66,8 @@ recovery:
 - 读取 api_help 获取参数、前置条件和输出。
 - 失败时检查任务报告中的错误与恢复建议。
 help:
-  summary: 从 Blender 场景 cache 组采集 Color/Alpha 与 per-face 关系并输出 schema v3。S盘贴图只查X盘同相对路径，有则输出X路径供正常打包，无则省略该贴图并沿用缺图降级，不回退S或另搜目录；texture_path_remaps和missing_tiles记录结果。不保存源Blend。与maya_apply_materials配对。
-  usage: execute_api(blender.asset.blender_extract_materials, params={...})
+  summary: 动画预览沿颜色主输入取底图，同材质同分片优先选 1K，没有 1K 时使用对应 Master 或源引用原图。两者都缺失时告警并使用红色调试材质。读取未经修改器求值的基础 mesh 面编号、UV 和材质索引，从对象材质槽与活动 Material Output 提取 Color/Alpha，按材质缓存结果，只有 UDIM 通道批量读取 UV并输出 schema v3。S盘贴图只查X盘同相对路径，有则输出X路径供正常打包，无则省略该贴图并沿用缺图降级，不回退S或另搜目录；texture_path_remaps和missing_tiles记录结果。不保存源Blend。与maya_apply_materials配对。
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 原工作流内统一解析S盘到X盘同相对贴图路径；X存在则正常提取并交打包，X缺失则不输出该纹理，沿用缺图降级并记录，不回退S，不保存原Blend。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:
@@ -68,8 +76,8 @@ tests:
 implementation:
   status: implemented
 verification:
-  level: live_tested
+  level: contract_tested
   evidence:
+  - tests/test_material_base_mesh.py
   - tests/test_material_mapping.py
-  - audit/chain-615cf0b7.json
 handler: cgi_pipeline.capabilities.blender.asset.blender_extract_materials.adapter:execute

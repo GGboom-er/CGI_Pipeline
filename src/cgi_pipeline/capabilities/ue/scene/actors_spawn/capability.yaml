@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: "Invalid class, level, or editor context."}
 recovery: [Verify class path and loaded writable level; undo the transaction if needed.]
-help: {summary: Spawn loaded-level UE actors., usage: "execute_api(ue.scene.actors.spawn, params={items})", scenario: Create bounded actors from explicit classes., safety: Undoable editor write.}
+help: {summary: Spawn loaded-level UE actors., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Create bounded actors from explicit classes., safety: Undoable editor write.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor spawn and undo.}
 handler: cgi_pipeline.capabilities.ue.scene_core:spawn_actors
 implementation: {status: implemented}

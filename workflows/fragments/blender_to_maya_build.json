@@ -4,7 +4,8 @@
       "step_id": "export_abc",
       "parameters": {
         "abc_path": "{{input.info_dir}}/{{input.source_name | stem}}.abc",
-        "cache_group": "{{config.stages.tex.geom_roots.0}}"
+        "cache_group": "{{config.stages.tex.geom_roots.0}}",
+        "preserve_generated_normals": true
       },
       "api_id": "blender.asset.blender_export_abc"
     },
@@ -19,7 +20,8 @@
     {
       "step_id": "build_mesh",
       "parameters": {
-        "abc_path": "{{outputs.export_abc.output_path}}"
+        "abc_path": "{{outputs.export_abc.output_path}}",
+        "assign_default_material": false
       },
       "api_id": "maya.asset.maya_build_mesh_from_abc"
     },

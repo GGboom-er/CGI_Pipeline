@@ -45,13 +45,13 @@ def test_dashboard_lists_registered_workflows_and_compiles_all_legal_controls():
     client = _client()
     listed = client.get('/api/workflows').json()
     assert {wf['workflow_id'] for wf in listed['workflows']} == {
-        'blender_to_maya_full_build', 'tex_to_rig_verify_and_sync'}
+        'blender_to_maya_full_build', 'rig_master_to_proxy_rig'}
     cases = [('blender_to_maya_full_build', {'pack_textures': False}, 5),
              ('blender_to_maya_full_build', {'pack_textures': True}, 7)]
     cases += [('tex_to_rig_verify_and_sync', {'mode': mode, 'save_result': saved}, count)
-              for mode, saved, count in [('check', False, 3), ('geometry', False, 9),
-                                         ('geometry', True, 10), ('geometry_materials', False, 11),
-                                         ('geometry_materials', True, 12)]]
+              for mode, saved, count in [('check', False, 5), ('geometry', False, 13),
+                                         ('geometry', True, 14), ('geometry_materials', False, 15),
+                                         ('geometry_materials', True, 16)]]
     for workflow_id, controls, count in cases:
         result = client.post('/api/workflows/compile', json={
             'workflow_id': workflow_id, 'extra_params': controls}).json()
@@ -68,12 +68,12 @@ def test_dashboard_workflow_rejects_invalid_controls_without_starting_worker(mon
     monkeypatch.setattr(internals, '_ensure_worker', lambda *a: pytest.fail('worker started'))
     client = _client()
     payload = {'workflow_id': 'tex_to_rig_verify_and_sync',
-               'extra_params': {'mode': 'check', 'save_result': True}}
+               'extra_params': {'mode': 'unknown'}}
     compiled = client.post('/api/workflows/compile', json=payload).json()
     assert compiled['status'] == 'ERROR'
     assert 'workflow' not in compiled
     result = client.post('/api/workflows/execute', json=payload).json()
-    assert result['error_code'] == 'WORKFLOW_INPUT_INVALID'
+    assert result['error_code'] == 'WORKFLOW_RETIRED'
     assert result['dispatched'] is False
 
 
@@ -105,9 +105,8 @@ def test_preset_frontend_typed_controls_invalid_state_and_formal_submission(tmp_
     assert node, 'This UI-state verification requires the installed Node runtime'
     plans = []
     combinations = [('blender_to_maya_full_build', {'pack_textures': value}) for value in [False, True]]
-    combinations += [('tex_to_rig_verify_and_sync', {'mode': mode, 'save_result': saved})
-                     for mode, saved in [('check', False), ('geometry', False), ('geometry', True),
-                                         ('geometry_materials', False), ('geometry_materials', True)]]
+    combinations += [('tex_to_rig_verify_and_sync', {'mode': mode})
+                     for mode in ('check', 'geometry', 'geometry_materials')]
     for workflow_id, controls in combinations:
         raw = engine.load_workflow(workflow_id)
         plan = engine.compile_workflow(raw, controls)

@@ -8,13 +8,11 @@
 #   Layer 3: .env → 环境变量
 
 import json
-import os
 from pathlib import Path
 
-from cgi_pipeline.core.bootstrap import cfg as _cfg
+from cgi_pipeline.paths import REPOSITORY_ROOT
 
-_PROJECT_ROOT = Path(_cfg.PROJECT_ROOT)
-_CONFIG_DIR = _PROJECT_ROOT / 'config'
+_CONFIG_DIR = REPOSITORY_ROOT / 'config'
 
 
 def get_config_path(project: str) -> Path:

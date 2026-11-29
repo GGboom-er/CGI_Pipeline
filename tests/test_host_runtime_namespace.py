@@ -63,6 +63,45 @@ def test_invalid_namespace_refuses_before_creating_paths(tmp_path, updates):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_maya_isolated_trust_is_explicit_and_reuses_only_approved_package(tmp_path):
+    repository = tmp_path / 'Tools/_managed/cgi_pipeline'
+    guard = repository / 'deploy/maya/isolated_security.py'
+    guard.parent.mkdir(parents=True)
+    guard.write_bytes((REPOSITORY_ROOT / 'deploy/maya/isolated_security.py').read_bytes())
+
+    approved = tmp_path / 'perseus/plug-ins/win64/2025'
+    approved.mkdir(parents=True)
+    resolver = tmp_path / 'DCC/maya/environment/scripts/notes_maya.py'
+    resolver.parent.mkdir(parents=True)
+    resolver.write_text(
+        'def approved_plugin_dirs(package_ids, maya_version):\n'
+        '    assert package_ids == ["perseus"] and maya_version == "2025"\n'
+        f'    return {[str(approved)]!r}\n',
+        encoding='utf-8',
+    )
+    writer = repository / 'src/cgi_pipeline/capabilities/maya/rig/maya_clean_skinweights/undoable_weights.py'
+    writer.parent.mkdir(parents=True)
+    writer.touch()
+
+    root = repository / 'runtime/slots/approved-slot'
+    settings = runtime_env(root) | {'CGI_MAYA_APPROVED_PACKAGES': 'perseus', 'CGI_MAYA_VERSION': '2025'}
+    child = build_host_env('maya', repository, settings)
+    prefs = Path(child['MAYA_APP_DIR']) / '2025/prefs/userPrefs.mel'
+    content = prefs.read_text(encoding='utf8')
+    trusted = {line.strip() for line in content.splitlines()
+               if line.strip().startswith('-sva "SafeModeAllowedlistPaths" ')}
+    assert trusted == {'-sva "SafeModeAllowedlistPaths" ' + json.dumps(path.resolve().as_posix(), ensure_ascii=False)
+                       for path in (approved, writer.parent)}
+    assert 'optionVar -version 3;' in content
+    assert build_host_env('maya', repository, settings)['MAYA_APP_DIR'] == child['MAYA_APP_DIR']
+    assert prefs.read_text(encoding='utf8') == content
+
+    unmanaged = tmp_path / 'unmanaged-slot'
+    with pytest.raises(ValueError, match='inside a managed task workspace'):
+        build_host_env('maya', repository, settings | {'CGI_RUNTIME_ROOT': str(unmanaged)})
+    assert not (unmanaged / 'maya/2025/prefs/userPrefs.mel').exists()
+
+
 @pytest.mark.parametrize('host', ['maya', 'blender'])
 def test_child_environment_is_private_and_preserves_explicit_search_sources(tmp_path, host):
     root = tmp_path / 'slot'
@@ -230,7 +269,7 @@ def test_failed_ownership_record_stops_only_newly_spawned_host(tmp_path, monkeyp
     worker_type = module.MayaWorker if host == 'maya' else module.BlenderWorker
     for key, value in runtime_env(tmp_path).items():
         monkeypatch.setenv(key, value)
-    process = SimpleNamespace(pid=1234, poll=lambda: None)
+    process = SimpleNamespace(pid=1234, poll=lambda: None, wait=lambda timeout: 1)
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *args, **kwargs: process)
     monkeypatch.setattr(module.os.path, 'exists', lambda path: True)
     def fail(*args):

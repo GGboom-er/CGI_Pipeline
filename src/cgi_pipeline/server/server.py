@@ -15,12 +15,14 @@
 # 注解标准：readOnlyHint / destructiveHint / idempotentHint / openWorldHint
 
 import os
+import json
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
 from fastmcp import FastMCP
 from fastmcp.server.lifespan import lifespan
-from mcp.types import CallToolResult
+from mcp.types import CallToolResult, TextContent
+from pydantic import ValidationError
 from cgi_pipeline.paths import REPOSITORY_ROOT
 
 load_dotenv(REPOSITORY_ROOT / '.env')
@@ -34,8 +36,27 @@ if str(PROJECT_ROOT) not in sys.path:
 from cgi_pipeline.catalog import list_capabilities
 from cgi_pipeline.core.path_guard import describe_protected_roots
 from cgi_pipeline.core.task_status import is_failure
+from cgi_pipeline.server.host_context import configured_http_verifier, shared_selection
 from cgi_pipeline.server.mcp_audit import build_mcp_audit
 from cgi_pipeline.server.public_surface import render_public_tool_routes
+from cgi_pipeline.server.shared_profile import TOOLS, blocked_tool
+from cgi_pipeline.server.models import TaskQueryInput
+from cgi_pipeline.server.receipt_contract import recovery_call
+
+
+def _misplaced_query_options(arguments):
+    """Describe the exact read-only retry for a known request-envelope mistake."""
+    options = arguments.keys() - {'params'}
+    params = arguments.get('params')
+    if not isinstance(params, dict) or not options or not options <= {'detail', 'wait_sec'} or options & params.keys():
+        return None
+    try:
+        query = TaskQueryInput.model_validate({**params, **{key: arguments[key] for key in options}})
+    except ValidationError:
+        return None
+    return {'status': 'ERROR', 'error_code': 'TASK_QUERY_OPTIONS_NESTING', 'dispatched': False,
+            'error': 'Put detail and wait_sec inside params with the original task_id or operation_key.',
+            'next_call': recovery_call(**query.model_dump(exclude_unset=True, exclude_none=True))}
 
 
 class PipelineMCP(FastMCP):
@@ -46,8 +67,22 @@ class PipelineMCP(FastMCP):
     and audit middleware; real Client tests guard its serialization contract.
     """
 
+    async def list_tools(self, *, run_middleware=True):
+        tools = await super().list_tools(run_middleware=run_middleware)
+        return [tool for tool in tools if tool.name in TOOLS] if shared_selection()[0] else tools
+
     async def _call_tool_mcp(self, key, arguments):
-        result = await super()._call_tool_mcp(key, arguments)
+        if shared_selection()[0] and key not in TOOLS:
+            rejection = blocked_tool()
+            return CallToolResult(isError=True, structuredContent=rejection,
+                                  content=[TextContent(type='text', text=json.dumps(rejection, ensure_ascii=False))])
+        try:
+            result = await super()._call_tool_mcp(key, arguments)
+        except ValidationError:
+            if key != 'get_task_result' or not (correction := _misplaced_query_options(arguments)):
+                raise
+            return CallToolResult(isError=True, structuredContent=correction,
+                                  content=[TextContent(type='text', text=json.dumps(correction))])
         if isinstance(result, tuple):
             result = CallToolResult(content=result[0], structuredContent=result[1])
         if isinstance(result, CallToolResult):
@@ -75,34 +110,35 @@ def _build_instructions() -> str:
     return (
         "CGI Pipeline for Maya, Blender and Unreal Editor. Safety boundary: "
         f"protected roots {protected_roots} (backslash forms included); protected paths remain read-only in every mode. "
-        "Never save over, rename, move or delete production assets there; stage copies into managed "
-        "projects/ or runs/ roots. Use only this registered transport; never bypass it with client-side raw "
+        "Never save over, rename, move or delete production assets there; stage copies into registered "
+        "workspaces. Use only this registered transport; never bypass it with client-side raw "
         "socket, subprocess or commandPort connections. Path guards are cooperative checks, not "
         "operating-system isolation for arbitrary Python.\n\n"
+        "Maya current scene overview: call CGI inspect_current_scene with no arguments. "
+        "For other open scene actions, start with CGI list_sessions to bind the exact session. "
+        "If multiple Maya sessions are unbound, ask for host selection. "
+        "For a named CGI workflow, use list_workflows. If work_order needs selection, present its summary before requesting a write. "
+        "A cgi- key goes straight to CGI get_task_result with params.operation_key. Never submit it again. "
+        "cgi-pipeline-operator is an optional host skill. "
+        "Find APIs by DCC/action via list_apis; use api_help for a known ID's scoped contract.\n"
         f"{render_public_tool_routes()}\n\n"
-        "Unknown API: read api_help and cache catalog_version; known contracts execute directly with "
-        "expected_catalog_version, refreshing once on CATALOG_VERSION_STALE. list_workflows supplies input bindings.\n"
         "Calls wait by default, capped below the client tool timeout. PROGRESS keeps the task_id: call get_task_result, "
         "which waits server-side; do not poll in a loop, and do not resubmit after a client timeout. Results over 4 KiB "
-        "return a summary with receipt_ref; use detail=true only when needed. PARTIAL is terminal, not full success. "
+        "return a summary with receipt_ref. Use display for the user-facing title, outcome and evidence; "
+        "keep machine IDs available for recovery. PARTIAL means some work is incomplete. "
         "HTTP_DRAINING with submitted=false was not accepted; retry after the frontend resumes.\n"
-        "Foreground calls operate the selected session's existing scene via the contract's port/session; workspace_id "
-        "only links receipts. Authorized foreground work may use the actual project; each API keeps its own path limits. "
-        "Independent sessions and output files may share the same workspace concurrently; do not wait for unrelated tasks. "
-        "workspace.lock guards short metadata transactions only: never hold it across API calls or an entire batch, "
-        "never delete it.\n"
-        "Background initialization stages explicit source inputs. Inspect/preview-only Maya/Blender collections need "
-        "a foreground session, source_path, workspace_id or scene_action=open; modes are intent, not permission. "
+        "Independent sessions and outputs may share the same workspace concurrently. "
+        "Foreground calls operate the selected session's existing scene; workspace_id links receipts. "
+        "Use the scoped template with the exact session_id and expected_catalog_version.\n"
+        "Background initialization stages explicit source inputs. Inspect/preview needs an existing or explicitly opened scene. "
         "scene_action=continue keeps the resident unsaved scene; if its owner is lost, open a saved source (APIs are "
         "never replayed). Saving is a separate API (save_scene api_help).\n"
-        "Resident workspaces bind isolated runtime lanes (default max 3); only resident capacity returns "
-        "RUNTIME_CAPACITY_BUSY without dispatch. Retain runtime_id/generation. runtime_lifecycle=temporary workflows "
-        "use their own workers and may execute concurrently in the same workspace; resident calls share one scene and "
-        "remain serial per runtime. Duplicate operation delivery is fenced separately. pipeline.runtime.status/release "
-        "need no free lane (release rules: api_help; memory, locks and cleanup: README 快速使用).\n"
+        "Temporary workflows can run concurrently in the same workspace; resident calls share one scene "
+        "and run serially per runtime. Duplicate operation delivery is fenced separately. "
+        "Retain runtime_id/generation. pipeline.runtime.status/release need no free lane; see api_help.\n"
         "project selects business rules; workspace_project selects storage, defaulting to project. Reuse the recorded "
         "workspace_project; new classified asset tasks use project/flow (for example ysj/proxyRig), unclassified tasks "
-        "use default. business_task_id reuses projects/{workspace_project}/{business_task_id}; retain workspace_id. "
+        "use default. Retain workspace_id. For ysj/rig_update asset workspaces, start with stage_scene api_help. "
         "Sandbox creation rules and status codes: README 快速使用.\n"
         "The MCP surface is registry-controlled; use API/workflow metadata for operation details."
     )
@@ -124,6 +160,7 @@ mcp = PipelineMCP(
     name="cgi_pipeline_mcp",
     instructions=_build_instructions(),
     lifespan=_server_lifespan,
+    auth=configured_http_verifier(),
 )
 mcp.add_middleware(build_mcp_audit(PROJECT_ROOT))
 
@@ -133,10 +170,10 @@ mcp.add_middleware(build_mcp_audit(PROJECT_ROOT))
 # ══════════════════════════════════════════════════
 
 from cgi_pipeline.server.tools_readonly import register_readonly_tools
-from cgi_pipeline.server.tools_operations import register_operation_tools
+from cgi_pipeline.server.tools_scoped import register_scoped_tools
 
 register_readonly_tools(mcp)
-register_operation_tools(mcp)
+register_scoped_tools(mcp)
 
 # ── AI 工具面精简(2026-07-11):只暴露控制/派发/查询/调试按钮 ──
 # 白名单单一真相源在 tools_operations.EXPOSED_TOOLS;startup 与 reload 共用同一 prune。

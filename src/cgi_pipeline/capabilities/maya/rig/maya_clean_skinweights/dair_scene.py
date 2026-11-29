@@ -12,8 +12,15 @@ def _matrix(value):
 
 def preflight(snapshot, options, cmds):
     name = snapshot["name"]
-    if snapshot["attrs"]["skinningMethod"] != 0:
-        raise ValueError(name + ": dair_inspired v1 supports native LBS skinningMethod=0")
+    method = snapshot["attrs"]["skinningMethod"]
+    if method != 0:
+        blend_weights = snapshot.get("blend_weights", ())
+        zero_blend = (method == 2 and len(blend_weights) == snapshot["count"]
+                      and not any(value != 0 for value in blend_weights)
+                      and not cmds.listConnections(name + ".skinningMethod", source=True, destination=False)
+                      and not cmds.listConnections(name + ".blendWeights", source=True, destination=False))
+        if not zero_blend:
+            raise ValueError(name + ": dair_inspired requires native LBS or undriven zero-blend skinning")
     if cmds.attributeQuery("relativeSpaceMode", node=name, exists=True):
         if cmds.getAttr(name + ".relativeSpaceMode") != 0:
             raise ValueError(name + ": dair_inspired v1 requires standard relativeSpaceMode=0")

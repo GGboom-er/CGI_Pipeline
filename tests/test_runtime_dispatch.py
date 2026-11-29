@@ -11,6 +11,12 @@ from test_workspace import root
 from test_runtime_control import unit, ready
 
 
+@pytest.fixture(autouse=True)
+def versioned_test_worker(monkeypatch):
+    monkeypatch.setattr(runtime_dispatch.runtime_version, 'worker_version',
+                        lambda lease=None: {'pid': 123, 'version': runtime_dispatch.MCP_VERSION})
+
+
 def setup_workspace(tmp_path, monkeypatch, state=None):
     from cgi_pipeline.core import workspace
     run = tmp_path / 'work'
@@ -55,9 +61,9 @@ def test_pipeline_files_use_existing_queue_without_legacy_scene_or_lane(tmp_path
     payload, pool, service = setup_workspace(tmp_path, monkeypatch,
         {'scene_hosts': {'maya': {'state': 'READY', 'worker_id': 'old'}}})
     if collection == 'api':
-        payload.update(api_id='pipeline.pipeline.copy_files', api_params={})
+        payload.update(api_id='pipeline.pipeline.copy_files', api_params={'source':'a', 'destination':'b'})
     else:
-        payload['api_chain'] = [{'api_id': 'pipeline.pipeline.copy_files', 'parameters': {}}]
+        payload['api_chain'] = [{'api_id': 'pipeline.pipeline.copy_files', 'parameters': {'source':'a', 'destination':'b'}}]
     path = Path(payload['run_dir']) / '.info' / 'run_state.json'
     before = path.read_bytes()
     # Full DCC capacity must not prevent a file-only operation. Using the
@@ -98,9 +104,9 @@ def test_pipeline_file_drops_only_payload_lease_and_never_reserves_existing_scen
     payload, pool, service = setup_workspace(tmp_path, monkeypatch,
         {'runtime': lease, 'scene_hosts': {'maya': {'state': 'READY', **lease}}})
     if collection == 'api':
-        payload['api_id'] = 'pipeline.pipeline.copy_files'
+        payload.update(api_id='pipeline.pipeline.copy_files', api_params={'source':'a', 'destination':'b'})
     else:
-        payload['api_chain'] = [{'api_id': 'pipeline.pipeline.copy_files', 'parameters': {}}]
+        payload['api_chain'] = [{'api_id': 'pipeline.pipeline.copy_files', 'parameters': {'source':'a', 'destination':'b'}}]
     payload['runtime'] = dict(lease)
     payload['api_context'] = {'runtime': dict(lease), 'other': 'retained'}
     path = Path(payload['run_dir']) / '.info' / 'run_state.json'
@@ -246,3 +252,23 @@ def test_dead_runtime_open_settles_previous_operation_before_reassignment(root, 
     assert second['runtime']['generation'] != lease['generation']
     assert workspace._read(paths['result'])['status'] == 'NEEDS_ATTENTION'
     assert task_state(read_entries(old_audit))['status'] == 'NEEDS_ATTENTION'
+
+def test_mismatch_blocks_before_reservation_or_broker_send(monkeypatch):
+    monkeypatch.setattr(runtime_dispatch.runtime_version, 'worker_version',
+                        lambda lease=None: {'pid': 123, 'version': 'outdated'})
+    app = SimpleNamespace(send_task=lambda *a, **kw: pytest.fail('business job was dispatched'))
+    monkeypatch.setattr(runtime_dispatch, 'RuntimePool', lambda: pytest.fail('operation reserved'))
+    with pytest.raises(RuntimePoolError) as exc:
+        runtime_dispatch.send_task(app, 'job', {'runtime': {'queue': 'slot'}, 'task_id': 'job'}, 'slot')
+    assert exc.value.code == 'WORKER_VERSION_MISMATCH' and not exc.value.dispatched
+
+
+def test_stale_frontend_blocks_before_runtime_or_worker(monkeypatch):
+    monkeypatch.setattr(runtime_dispatch, 'MCP_VERSION', 'outdated')
+    called = []
+    @internals._workspace_submission
+    def submit(payload):
+        called.append(payload)
+    result = submit({'task_id': 'stale', 'api_id': 'pipeline.runtime.start'})
+    assert result['error_code'] == 'RUNTIME_VERSION_MISMATCH' and result['dispatched'] is False
+    assert not called

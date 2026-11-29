@@ -59,7 +59,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 对单个 Maya plug 执行受类型约束的 setAttr，并报告修改前后值和锁定状态。
-  usage: "execute_api(maya.asset.maya_set_attribute, params={plug: '|root.visibility', value: true})"
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 节点属性配置、绑定开关和 workflow 参数注入。
   safety: 默认拒绝写入锁定 plug；仅 unlock=true 时临时解锁并在完成后恢复。
 tests:

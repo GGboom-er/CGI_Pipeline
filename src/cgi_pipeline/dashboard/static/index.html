@@ -241,7 +241,7 @@
     <div class="panel active" id="panel-tasks">
         <table class="task-table">
             <thead><tr>
-                <th>Task ID</th><th>API</th><th>状态</th><th>重试</th><th>时间</th><th>详情</th>
+                <th>作业</th><th>状态</th><th>重试次数</th><th>时间</th><th>记录</th>
             </tr></thead>
             <tbody id="task-tbody"></tbody>
         </table>
@@ -277,6 +277,29 @@
         return d.toLocaleTimeString('zh-CN', {hour12: false}) + '.' + String(d.getMilliseconds()).padStart(3, '0');
     }
 
+    function taskStatus(status) {
+        if (status === 'PARTIAL') return ['部分完成', 'warning'];
+        if (status === 'CANCELLED') return ['已取消', 'warning'];
+        if ((status || '').includes('NEEDS_ATTENTION') || status === 'OUTCOME_UNKNOWN') return ['结果待核查', 'warning'];
+        if ((status || '').includes('SUCCESS')) return [(status || '').includes('WARNINGS') ? '已完成，有警告' : '已完成', 'SUCCESS'];
+        if (/(ERROR|FAILED|BLOCKED|ABORTED)/.test(status || '')) return ['未成功', 'ERROR'];
+        if (/(QUEUED|SUBMITTED|WAITING|DISPATCHING)/.test(status || '')) return ['等待执行', 'STARTED'];
+        return ['处理中', 'STARTED'];
+    }
+
+    function taskCell(text, tag = 'td') {
+        const element = document.createElement(tag);
+        element.textContent = text;
+        return element;
+    }
+
+    function taskBadge(status) {
+        const [label, style] = taskStatus(status);
+        const badge = taskCell(label, 'span');
+        badge.className = `badge ${style}`;
+        return badge;
+    }
+
     // ── Load tasks ──
     async function loadTasks() {
         try {
@@ -293,19 +316,23 @@
             empty.style.display = 'none';
 
             let successCount = 0, failedCount = 0, runningCount = 0;
-            tbody.innerHTML = data.tasks.map(t => {
-                if (t.status === 'SUCCESS') successCount++;
-                else if (t.status === 'FAILED' || t.status === 'ERROR') failedCount++;
-                else if (t.status === 'STARTED') runningCount++;
-                return `<tr>
-                    <td><code>${t.task_id}</code></td>
-                    <td>${t.api_id}</td>
-                    <td><span class="badge ${t.status}">${t.status}</span></td>
-                    <td>${t.attempt}</td>
-                    <td>${fmtTime(t.timestamp)}</td>
-                    <td style="color:var(--text-dim);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t.detail || '—'}</td>
-                </tr>`;
-            }).join('');
+            const rows = data.tasks.map(t => {
+                const style = taskStatus(t.status)[1];
+                if (style === 'SUCCESS') successCount++;
+                else if (style === 'ERROR') failedCount++;
+                else if (style === 'STARTED') runningCount++;
+                const row = document.createElement('tr');
+                const state = taskCell('');
+                state.append(taskBadge(t.status));
+                const details = taskCell('');
+                const link = taskCell('查看操作记录', 'a');
+                link.href = `/api/tasks/${encodeURIComponent(t.task_id)}`;
+                details.append(link);
+                row.append(taskCell(t.operation_title || 'CGI 作业'), state, taskCell(t.attempt),
+                    taskCell(fmtTime(t.timestamp)), details);
+                return row;
+            });
+            tbody.replaceChildren(...rows);
 
             document.getElementById('stat-total').textContent = data.total;
             document.getElementById('stat-success').textContent = successCount;
@@ -355,8 +382,11 @@
                 if (container.querySelector('.empty')) container.innerHTML = '';
 
                 const item = document.createElement('div');
-                item.className = `feed-item ${data.status}`;
-                item.innerHTML = `<strong>[${fmtTime(data.timestamp)}]</strong> ${data.api_id} → <span class="badge ${data.status}">${data.status}</span> <span style="color:var(--text-dim)">${data.task_id}</span>`;
+                item.className = `feed-item ${taskStatus(data.status)[1]}`;
+                const title = data.operation_title || 'CGI 作业';
+                item.append(taskCell(`[${fmtTime(data.timestamp)}] `, 'strong'),
+                    taskCell(data.step_title ? `${title} · ${data.step_title} ` : `${title} `, 'span'),
+                    taskBadge(data.status));
                 container.insertBefore(item, container.firstChild);
 
                 // 刷新任务列表

@@ -21,7 +21,9 @@ def execute(payload: dict) -> dict:
         
         # ── 2. 对象统计 ──
         all_transforms = cmds.ls(type='transform') or []
-        all_meshes = cmds.ls(type='mesh') or []
+        all_meshes = cmds.ls(type='mesh', long=True) or []
+        intermediate_meshes = [m for m in all_meshes if cmds.getAttr(m + '.intermediateObject')]
+        output_meshes = [m for m in all_meshes if m not in set(intermediate_meshes)]
         all_curves = cmds.ls(type='nurbsCurve') or []
         all_joints = cmds.ls(type='joint') or []
         all_cameras = cmds.ls(type='camera') or []
@@ -37,7 +39,7 @@ def execute(payload: dict) -> dict:
         total_faces = 0
         mesh_details = []
         warnings = []
-        for mesh in all_meshes:
+        for mesh in output_meshes:
             try:
                 parent = cmds.listRelatives(mesh, parent=True, fullPath=False)
                 name = parent[0] if parent else mesh
@@ -104,7 +106,9 @@ def execute(payload: dict) -> dict:
             },
             'statistics': {
                 'transforms': len(all_transforms),
-                'meshes': len(all_meshes),
+                'meshes': len(output_meshes),
+                'intermediate_meshes': len(intermediate_meshes),
+                'all_mesh_shapes': len(all_meshes),
                 'meshes_evaluated': len(mesh_details),
                 'mesh_query_failures': len(warnings),
                 'geometry_totals_complete': not warnings,
@@ -146,7 +150,7 @@ def execute(payload: dict) -> dict:
         # 生成简报
         summary_lines = [
             f"场景: {scene_path}",
-            f"Mesh: {len(all_meshes)} 个 | 顶点: {total_verts:,} | 面: {total_faces:,}",
+            f"Mesh: {len(output_meshes)} 个 | Orig: {len(intermediate_meshes)} 个 | 顶点: {total_verts:,} | 面: {total_faces:,}",
             f"骨骼: {len(all_joints)} | 材质: {len(materials)} | 灯光: {len(all_lights)}",
             f"帧范围: {frame_start:.0f}-{frame_end:.0f} @ {fps}",
         ]

@@ -12,7 +12,7 @@ import re
 import maya.cmds as cmds
 
 from cgi_pipeline.core.receipt import make_receipt, make_item
-from cgi_pipeline.core.material_semantics import should_use_as_color_texture
+from cgi_pipeline.core.material_semantics import missing_texture_channel
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ PLACE2D_ATTRS = [
 _MATERIAL_UPSTREAM_TYPES = {
     "file", "place2dTexture", "reverse", "gammaCorrect", "multiplyDivide",
     "plusMinusAverage", "remapValue", "remapColor", "blendColors",
-    "bump2d", "unitConversion",
+    "bump2d", "unitConversion", "rgbToHsv", "hsvToRgb", "condition", "vectorProduct", "luminance", "clamp",
 }
 
 
@@ -38,7 +38,7 @@ def _safe_node_name(value, fallback="material"):
     return cleaned
 
 
-def _flatten_material_contract(raw):
+def _flatten_material_contract(raw, warnings):
     """Validate schema v3 Color/Alpha entries before Maya scene edits."""
     if raw.get("schema_version") != 3:
         raise ValueError(
@@ -53,16 +53,29 @@ def _flatten_material_contract(raw):
             raise ValueError(f"材质 {material_name!r} 不是对象")
         color = material_data.get("color") or {}
         alpha = material_data.get("alpha") or {"type": "value", "value": 1.0}
-        if color.get("type") not in {"solid", "texture"}:
+        if color.get("type") not in {"solid", "texture", "graph"}:
             raise ValueError(f"材质 {material_name!r} 缺少有效 Color")
-        if alpha.get("type") not in {"value", "texture"}:
+        if alpha.get("type") not in {"value", "texture", "graph"}:
             raise ValueError(f"材质 {material_name!r} 缺少有效 Alpha")
-        for label, info in (("Color", color), ("Alpha", alpha)):
+        emission = material_data.get('emission')
+        if emission is not None and emission.get('type') not in {'solid', 'texture', 'graph'}:
+            raise ValueError(f"材质 {material_name!r} 缺少有效 Emission")
+        for label, info in (("Color", color), ("Alpha", alpha), ("Emission", emission or {})):
+            if info.get("type") == "graph":
+                for node in info["nodes"].values():
+                    tex = node.get("texture", {})
+                    if tex.get("type") == "texture" and not os.path.isfile(tex["path"]):
+                        raise ValueError(f"{material_name} / {label} / {node['name']} 缺贴图: {tex['path']}")
             if info.get("type") != "texture":
                 continue
             path = info.get("path", "")
-            if not path or not os.path.isfile(path):
-                raise ValueError(f"{label} 贴图不存在: {path}")
+            if not isinstance(path, str) or not path:
+                raise ValueError(f"{label} texture 缺少有效路径")
+            if not os.path.isfile(path):
+                if info.get('baked_uv') or label == 'Emission':
+                    raise ValueError(f'{material_name} / {label} 保真贴图缺失: {path}')
+                material_data[label.lower()] = missing_texture_channel(label.lower())
+                warnings.append(f"{material_name} / {label} 缺贴图: {path}")
         faces_by_mesh = material_data.get("faces_by_mesh")
         if not isinstance(faces_by_mesh, dict) or not faces_by_mesh:
             raise ValueError(f"材质 {material_name!r} 的 faces_by_mesh 为空或不是对象")
@@ -102,8 +115,8 @@ def _create_file_texture(base_name, suffix, texture_path):
             cmds.connectAttr(f"{p2d}.{attr}", f"{file_node}.{attr}", force=True)
         except Exception as exc:
             logger.debug("跳过 place2dTexture 属性连接 %s: %s", attr, exc)
-    cmds.setAttr(file_node + ".fileTextureName", texture_path, type="string")
     cmds.setAttr(file_node + ".uvTilingMode", 0)
+    cmds.setAttr(file_node + ".fileTextureName", texture_path, type="string")
     return file_node
 
 
@@ -113,31 +126,110 @@ def _same_path(path_a, path_b):
     )
 
 
-def _create_material_and_sg(mat_name, color_info, alpha_info):
-    """Create one fresh lambert from existing textures and scalar attributes."""
+def _viewport_materials(materials):
+    """Share identical concrete file bindings, retaining every polygon index."""
+    groups = {}
+    for name, record in materials.items():
+        color = record['color']
+        alpha = record.get('alpha', {'type':'value','value':1.0})
+        emission = record.get('emission')
+        missing = any(ch.get('approximation', '').startswith('missing_') for ch in (color,alpha))
+        if missing:
+            name = 'missingTexture_RED'
+            color = missing_texture_channel('color')
+            alpha = {'type':'value','value':1.0}
+        key = tuple(json.dumps({k:v for k,v in channel.items()
+                                if k not in ('tile_number','approximation','source_image_count')},
+                               sort_keys=True) for channel in (color, alpha, emission or {}))
+        key = (missing, key)
+        if key not in groups:
+            groups[key] = (name, dict(color=color, alpha=alpha, emission=emission, faces_by_mesh={}))
+        faces = groups[key][1]['faces_by_mesh']
+        for mesh, indices in record['faces_by_mesh'].items():
+            faces.setdefault(mesh, []).extend(indices)
+    return dict(groups.values())
+
+
+def _linear_srgb_input_space():
+    spaces = cmds.colorManagementPrefs(q=True, inputSpaceNames=True) or []
+    for space in ('scene-linear Rec.709-sRGB', 'Utility - Linear - sRGB', 'Linear sRGB'):
+        if space in spaces:
+            return space
+    raise ValueError('Maya 色彩管理缺少线性 sRGB 输入色域')
+
+
+def _preview_texture(name, suffix, info, *, scalar=False):
+    file_node = _create_file_texture(name, suffix, info['path'])
+    if info.get('color_space') == 'linear_srgb':
+        space = 'Raw' if scalar else _linear_srgb_input_space()
+        cmds.setAttr(file_node + '.ignoreColorSpaceFileRules', True)
+        cmds.setAttr(file_node + '.colorSpace', space, type='string')
+    return file_node
+
+
+def _preview_solid_rgb(info, *, default_space=None):
+    value = info.get('value', (0.8, 0.8, 0.8))[:3]
+    if (info.get('color_space', default_space) == 'linear_srgb'
+            and cmds.colorManagementPrefs(q=True, renderingSpaceName=True) == 'ACEScg'):
+        from .color_graph import _TO_ACES
+
+        return [sum(a * b for a, b in zip(row, value)) for row in _TO_ACES]
+    return value
+
+
+def _create_material_and_sg(mat_name, color_info, alpha_info, emission_info=None, *, animation_preview=False):
+    """Create one preview shader from the resolved texture channels."""
+    from .color_graph import build
+
     base_name = _safe_node_name(mat_name)
     sg_name = base_name + "_SG"
+    alpha_type = alpha_info['type']
+    legacy_baked_alpha = alpha_type == 'texture' and alpha_info.get('baked_uv') and alpha_info.get('channel') == 'red'
+    use_opacity = bool(emission_info and (alpha_type == 'graph' or legacy_baked_alpha))
 
     # 不查找或复用旧 SG；旧网络由 apply_materials 的清理阶段负责移除。
-    shader = cmds.shadingNode("lambert", asShader=True, name=base_name)
+    # VP2 Lambert can leak incandescence through fully transparent texels.
+    shader = cmds.shadingNode('standardSurface' if use_opacity else 'lambert',
+                              asShader=True, name=base_name)
+    if use_opacity:
+        cmds.setAttr(shader + '.base', 1.0)
+        if animation_preview:
+            cmds.setAttr(shader + '.specular', 0.0)
+    color_input = shader + ('.baseColor' if use_opacity else '.color')
     _ensure_render_partition_unlocked()
     sg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=sg_name)
     cmds.connectAttr(shader + ".outColor", sg + ".surfaceShader", force=True)
 
     color_file = None
-    if color_info.get("type") == "solid":
-        rgba = color_info.get("value", [0.8, 0.8, 0.8, 1.0])
-        cmds.setAttr(shader + ".color", rgba[0], rgba[1], rgba[2], type="double3")
+    if color_info.get("type") == "graph":
+        out = build(color_info, base_name, _create_file_texture)
+        if isinstance(out, str):
+            cmds.connectAttr(out, color_input, force=True)
+        else:
+            cmds.setAttr(color_input, *out, type='double3')
+    elif color_info.get("type") == "solid":
+        cmds.setAttr(color_input, *_preview_solid_rgb(color_info), type="double3")
     elif color_info.get("type") == "texture":
         tex_path = color_info.get("path", "")
-        if tex_path and should_use_as_color_texture(tex_path):
-            color_file = _create_file_texture(base_name, "", tex_path)
-            cmds.connectAttr(color_file + ".outColor", shader + ".color", force=True)
+        if tex_path:
+            color_file = _preview_texture(base_name, '', color_info)
+            cmds.connectAttr(color_file + ".outColor", color_input, force=True)
         else:
             rgba = color_info.get("value", [0.8, 0.8, 0.8, 1.0])
-            cmds.setAttr(shader + ".color", rgba[0], rgba[1], rgba[2], type="double3")
+            cmds.setAttr(color_input, rgba[0], rgba[1], rgba[2], type="double3")
 
-    if alpha_info.get("type") == "value":
+    opacity_output = None
+    emission_output = None
+    if alpha_type == 'graph':
+        same_graph = (emission_info and emission_info.get('type') == 'graph'
+                      and emission_info['root'] == alpha_info['root']
+                      and emission_info['nodes'] == alpha_info['nodes'])
+        if same_graph:
+            opacity_output, emission_output = build(alpha_info, base_name + '_surface', _create_file_texture,
+                                                     result_mode='both')
+        else:
+            opacity_output = build(alpha_info, base_name + '_opacity', _create_file_texture, result_mode='alpha')
+    elif alpha_type == "value":
         alpha = min(1.0, max(0.0, float(alpha_info.get("value", 1.0))))
         transparency = 1.0 - alpha
         if transparency > 0.0:
@@ -146,20 +238,45 @@ def _create_material_and_sg(mat_name, color_info, alpha_info):
                 transparency, transparency, transparency,
                 type="double3",
             )
-    elif alpha_info.get("type") == "texture":
+    elif alpha_type == "texture":
         alpha_path = alpha_info.get("path", "")
         if color_file and _same_path(alpha_path, color_info.get("path", "")):
             alpha_file = color_file
         else:
-            alpha_file = _create_file_texture(base_name, "_alpha", alpha_path)
+            alpha_file = _preview_texture(base_name, '_alpha', alpha_info, scalar=True)
         if alpha_info.get("channel") == "luminance":
             cmds.setAttr(alpha_file + ".alphaIsLuminance", True)
-        reverse = cmds.shadingNode("reverse", asUtility=True, name=base_name + "_alphaRev")
-        cmds.connectAttr(alpha_file + ".outAlpha", reverse + ".inputX", force=True)
-        for channel in "RGB":
-            cmds.connectAttr(
-                reverse + ".outputX", shader + ".transparency" + channel, force=True
-            )
+        output = '.outColorR' if alpha_info.get('channel') == 'red' else '.outAlpha'
+        opacity_output = alpha_file + output
+
+    if opacity_output:
+        if use_opacity:
+            for channel in 'RGB':
+                cmds.connectAttr(opacity_output, shader + '.opacity' + channel, force=True)
+        else:
+            reverse = cmds.shadingNode('reverse', asUtility=True, name=base_name + '_alphaRev')
+            cmds.connectAttr(opacity_output, reverse + '.inputX', force=True)
+            for channel in 'RGB':
+                cmds.connectAttr(reverse + '.outputX', shader + '.transparency' + channel, force=True)
+
+    if emission_info:
+        emission_input = shader + ('.emissionColor' if use_opacity else '.incandescence')
+        gain = emission_info.get('gain', 1.0)
+        if use_opacity:
+            cmds.setAttr(shader + '.emission', gain)
+        if emission_info.get('type') == 'graph':
+            if emission_output is None:
+                emission_output = build(emission_info, base_name + '_emission', _create_file_texture,
+                                        gain=1.0 if use_opacity else gain)
+            if isinstance(emission_output, str):
+                cmds.connectAttr(emission_output, emission_input, force=True)
+            else:
+                cmds.setAttr(emission_input, *emission_output, type='double3')
+        elif emission_info.get('type') == 'texture':
+            emission_file = _preview_texture(base_name, '_emission', emission_info)
+            cmds.connectAttr(emission_file + '.outColor', emission_input, force=True)
+        else:
+            cmds.setAttr(emission_input, *_preview_solid_rgb(emission_info, default_space='linear_srgb'), type='double3')
 
     return shader, sg
 
@@ -283,6 +400,8 @@ def _clear_shading_assignments(mesh_nodes):
         for shape in shapes:
             # 先记录旧材质 SG + shading 侧 groupId（连 shadingEngine 的）
             old_sgs = cmds.listConnections(shape, type="shadingEngine") or []
+            if not old_sgs:
+                continue
             touched_sgs.update(sg for sg in old_sgs if sg not in ("initialShadingGroup", "initialParticleSE"))
             shading_gids = []
             for gid in cmds.ls(cmds.listHistory(shape) or [], type="groupId"):
@@ -351,7 +470,7 @@ def _delete_empty_shading_groups(sg_names):
     }
 
 
-def apply_materials(materials_info, mesh_nodes=None):
+def apply_materials(materials_info, mesh_nodes=None, *, animation_preview=False):
     """核心函数：根据材质信息为场景 mesh 创建材质球并按面赋予。
 
     Args:
@@ -371,6 +490,9 @@ def apply_materials(materials_info, mesh_nodes=None):
     failed = _validate_assignments(materials_info, mesh_nodes)
     if failed:
         return [], failed, {"removed_sgs": [], "removed_nodes": [], "shared_sgs": []}
+    if any((data.get(channel) or {}).get('baked_uv') for data in materials_info.values()
+           for channel in ('color', 'emission')):
+        _linear_srgb_input_space()
 
     # 先清旧材质指派并删除不再被其他对象使用的旧网络，保证新节点名不复用旧节点。
     old_sgs = _clear_shading_assignments(mesh_nodes)
@@ -385,7 +507,8 @@ def apply_materials(materials_info, mesh_nodes=None):
         alpha_info = mat_data.get("alpha", {"type": "value", "value": 1.0})
         faces_by_mesh = mat_data.get("faces_by_mesh", {})
 
-        _, sg = _create_material_and_sg(mat_name, color_info, alpha_info)
+        _, sg = _create_material_and_sg(mat_name, color_info, alpha_info, mat_data.get('emission'),
+                                         **({'animation_preview': True} if animation_preview else {}))
 
         for dag_path, face_indices in faces_by_mesh.items():
             match = _match_mesh(dag_path, by_short, by_suffix)
@@ -394,7 +517,10 @@ def apply_materials(materials_info, mesh_nodes=None):
                 continue
             transform, shape = match
             try:
-                _assign_faces(sg, transform, face_indices)
+                if len(face_indices) == cmds.polyEvaluate(shape, face=True):
+                    cmds.sets(shape, edit=True, forceElement=sg)
+                else:
+                    _assign_faces(sg, shape, face_indices)
                 mesh_short = transform.split("|")[-1]
                 assigned.append(f"{mesh_short}→{mat_name}")
             except Exception as e:
@@ -408,6 +534,7 @@ def execute(payload: dict) -> dict:
     params = payload.get("parameters", {})
     materials_path = params.get("materials_path", "")
     target_group = params.get("target_group", "")
+    animation_preview = params.get("animation_preview", False)
     if target_group:
         from cgi_pipeline.hosts.maya.asset_info_collector import resolve_cache_group
         target_group = resolve_cache_group(target_group) or target_group
@@ -423,8 +550,9 @@ def execute(payload: dict) -> dict:
     # 读取材质数据
     with open(materials_path, "r", encoding="utf-8") as f:
         raw = json.load(f)
+    warnings = []
     try:
-        materials_info = _flatten_material_contract(raw)
+        materials_info = _viewport_materials(_flatten_material_contract(raw, warnings))
     except ValueError as exc:
         return make_receipt(
             "maya_apply_materials", "ERROR", t0,
@@ -460,23 +588,36 @@ def execute(payload: dict) -> dict:
 
     # 执行赋予
     cmds.undoInfo(openChunk=True, chunkName="maya_apply_materials")
+    transparency_algorithm = None
     try:
-        assigned, failed, cleanup = apply_materials(materials_info, mesh_nodes)
+        if animation_preview:
+            assigned, failed, cleanup = apply_materials(materials_info, mesh_nodes, animation_preview=True)
+            if not failed and any(mat['alpha']['type'] == 'graph' for mat in materials_info.values()):
+                plug = 'hardwareRenderingGlobals.transparencyAlgorithm'
+                cmds.setAttr(plug, 3)  # Viewport 2.0 Depth Peeling for layered image masks.
+                transparency_algorithm = cmds.getAttr(plug)
+                if transparency_algorithm != 3:
+                    raise RuntimeError('Viewport 2.0 Depth Peeling readback failed')
+        else:
+            assigned, failed, cleanup = apply_materials(materials_info, mesh_nodes)
     finally:
         cmds.undoInfo(closeChunk=True)
 
     items = [make_item(name=a.split("→")[0], detail=a) for a in assigned]
+    items.extend(make_item(name="缺贴图", detail=warning) for warning in warnings)
     items.extend(make_item(name=f.split("→")[0], detail=f"失败: {f}") for f in failed)
     items.extend(make_item(name="旧材质清理", detail=f"移除 SG: {sg}")
                  for sg in cleanup["removed_sgs"])
     items.extend(make_item(name="旧材质保留", detail=f"仍被其他对象使用: {sg}")
                  for sg in cleanup["shared_sgs"])
+    if transparency_algorithm is not None:
+        items.append(make_item("Maya 视口透明度", detail="Viewport 2.0 Depth Peeling"))
     status = "SUCCESS" if not failed else "ERROR"
     assigned_meshes = sorted({a.split("→", 1)[0] for a in assigned})
     material_names = sorted({a.split("→", 1)[1] for a in assigned if "→" in a})
     approximation_items = []
     for material_name, material_data in materials_info.items():
-        for channel in ("color", "alpha"):
+        for channel in ("color", "alpha", "emission"):
             info = material_data.get(channel) or {}
             mode = info.get("approximation")
             if mode and mode != "direct":
@@ -506,6 +647,7 @@ def execute(payload: dict) -> dict:
             "assignment_count": len(assigned),
             "failed_count": len(failed),
             "failed_assignments": failed,
+            "warnings": warnings,
             "removed_old_sg_count": len(cleanup["removed_sgs"]),
             "removed_old_node_count": len(cleanup["removed_nodes"]),
             "shared_old_sg_count": len(cleanup["shared_sgs"]),

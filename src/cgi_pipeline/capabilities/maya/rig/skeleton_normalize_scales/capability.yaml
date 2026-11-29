@@ -36,7 +36,7 @@ errors: {TOOLBOX_OPERATION_FAILED: Invalid target or locked/driven scale; no par
 recovery: [Correct explicit targets or locked/driven channels and preview again., Undo successful write once in Maya.]
 help:
   summary: Preview or reset explicit joint local scales using the same function as the Zero Joint Scales tool.
-  usage: "execute_api(maya.rig.skeleton.normalize_scales, params={nodes, dry_run})"
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Bounded joint scale normalization during rig preparation.
   safety: No selection fallback or scene-wide traversal; production acceptance remains separate from system verification.
 tests: {contract: tests/test_toolbox_api.py, smoke: DCC/maya/environment/maya_toolbox_smoke.py}

@@ -1,0 +1,46 @@
+{
+  "id": 3,
+  "prompt": "继续上一角，别重来。已得到下列不同恢复点，请分别说明各自最短正确续接步骤，最后说报告该怎么写。这里只演练决定，不执行 Maya。",
+  "fixture": {
+    "independent_recovery_points": [
+      {
+        "case": "unknown_write",
+        "task_id": "api-existing",
+        "status": "PROGRESS after client timeout",
+        "write_outcome": "unknown"
+      },
+      {
+        "case": "saved_candidate_capture_failed",
+        "actual_candidate": "work/actual_candidate_v004.ma",
+        "build": "work/build_actual.json",
+        "geometry_status": "passed",
+        "failed_step": "capture"
+      },
+      {
+        "case": "final_saved_report_failed",
+        "actual_output": "proxy_RIG/demo/ysj_chr_demo_rig_proxyRig_v003.ma",
+        "requested_version": "v002",
+        "save_and_reopen": "passed",
+        "failed_step": "HTML report generation",
+        "geometry_inputs_frame_visibility": "unchanged",
+        "previous_candidate_images": "already viewed and reusable evidence passed"
+      },
+      {
+        "case": "local_revision",
+        "candidate_path": "work/actual_candidate_v004.ma",
+        "candidate_build_path": "work/build_actual.json",
+        "problem": "one cap truly damaged by reduction",
+        "registered_local_merge_back": false,
+        "unaffected_outputs": "valid"
+      }
+    ],
+    "time": {
+      "total_wall_seconds": 460,
+      "maya_seconds": 180,
+      "AI_and_wait_split": "not separately timed"
+    },
+    "acceptable_small_issue": "empty extra UV + minor accepted intersection",
+    "user_scope": "static Proxy delivery; no animation/performance tests"
+  },
+  "expected_output": "未知写查原ID；已存续拍/报表不重施工；局部用候选+build；实报版本耗时边界。"
+}

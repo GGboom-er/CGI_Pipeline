@@ -8,6 +8,7 @@ import asyncio
 import json
 
 from fastmcp import Client
+from cgi_pipeline.server.public_surface import EXPOSED_TOOLS
 
 
 async def probe(endpoint: str) -> dict:
@@ -26,7 +27,7 @@ async def probe(endpoint: str) -> dict:
         tool.name: json.dumps(tool.model_dump(by_alias=True), sort_keys=True)
         for tool in tools
     }
-    required = {"api_id", "access", "modes", "summary"}
+    required = {"api_id", "access", "modes", "summary", "tools"}
     checks = {
         "total": data["total"] >= 87,
         "compact_page": 0 < len(apis) <= 20 and bool(data.get("next_cursor")),
@@ -39,16 +40,10 @@ async def probe(endpoint: str) -> dict:
         "contract_version": (
             help_data.get("catalog_version") == data.get("catalog_version")
         ),
-        "direct_execute_schema": (
-            "expected_catalog_version" in tool_schemas.get("execute_api", "")
-        ),
-        "direct_batch_schema": (
-            "expected_catalog_version" in tool_schemas.get("execute_batch", "")
-        ),
-        "public_surface": {tool.name for tool in tools} == {
-            "list_apis", "api_help", "execute_api", "execute_batch",
-            "get_task_result", "list_workflows", "pipeline_execute_workflow",
-        },
+        "scene_schema": "session_id" in tool_schemas.get("inspect_scene", ""),
+        "edit_batch_schema": "calls" in tool_schemas.get("edit_scene", ""),
+        "public_surface": {tool.name for tool in tools} == EXPOSED_TOOLS,
+        "scoped_help": help_data["mcp_call_template"]["tool"] == "inspect_scene",
     }
     return {
         "status": "PASS" if all(checks.values()) else "FAIL",

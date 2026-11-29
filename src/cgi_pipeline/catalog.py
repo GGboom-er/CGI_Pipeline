@@ -51,8 +51,12 @@ def _load(path: Path) -> tuple[dict[str, dict[str, Any]], str]:
         if api_id in loaded:
             raise ApiContractError(f"duplicate api_id: {api_id}")
         loaded[api_id] = spec
+    # Source is an absolute diagnostic path and varies across identical releases.
     canonical = json.dumps(
-        [loaded[key] for key in sorted(loaded)],
+        [
+            {field: value for field, value in loaded[api_id].items() if field != "source"}
+            for api_id in sorted(loaded)
+        ],
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -189,6 +193,8 @@ def page_capabilities(
     search: str | None = None,
     limit: int = 20,
     cursor: str | None = None,
+    tool: str | None = None,
+    api_ids: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Filter and page catalog rows without loading any capability handler."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -227,6 +233,9 @@ def page_capabilities(
         modes=mode_values,
         effects=effect_values,
     )
+    if api_ids is not None:
+        filters['api_ids'] = sorted(api_ids)
+        rows = [row for row in rows if row['api_id'] in api_ids]
     if search:
         needle = search.casefold()
         rows = [
@@ -239,6 +248,13 @@ def page_capabilities(
             )).casefold()
         ]
 
+    if tool:
+        from cgi_pipeline.server.public_surface import SCOPED_TOOLS
+        from cgi_pipeline.server.scope_routes import variants
+        if tool not in SCOPED_TOOLS:
+            raise ValueError(f'Unknown scoped tool: {tool}')
+        filters['tool'] = tool
+        rows = [row for row in rows if any(name == tool for name, _ in variants(row))]
     filter_key = _cursor_filter_key(filters)
     offset = _decode_cursor(cursor, filter_key, version) if cursor else 0
     if offset > len(rows):

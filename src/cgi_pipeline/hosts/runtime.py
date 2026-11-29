@@ -9,6 +9,7 @@ Keep imports host-safe: psutil is used only by the parent-side identity writer.
 from __future__ import annotations
 
 import json
+import importlib.util
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,6 +97,16 @@ def build_host_env(host: str, repository_root: str | Path,
     for key, directory in directories.items():
         directory.mkdir(parents=True, exist_ok=True)
         env[key] = str(directory)
+    if host == 'maya' and env.get('CGI_MAYA_APPROVED_PACKAGES', '').strip():
+        version = env.get('CGI_MAYA_VERSION', '').strip()
+        if not version:
+            raise ValueError('CGI_MAYA_VERSION is required for explicitly approved Maya plugins')
+        package_ids = [item.strip() for item in env['CGI_MAYA_APPROVED_PACKAGES'].split(',') if item.strip()]
+        source = Path(repository_root) / 'deploy/maya/isolated_security.py'
+        spec = importlib.util.spec_from_file_location('cgi_maya_isolated_security', source)
+        security = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(security)
+        security.prepare(directories['MAYA_APP_DIR'], package_ids, version)
     return env
 
 
@@ -120,6 +131,14 @@ def record_host_launch(runtime: RuntimeNamespace, host: str, worker_id: str):
         return _host_record(runtime, worker_id, 'host_launches',
             {'runtime_id': runtime.runtime_id, 'generation': runtime.generation,
              'root': str(runtime.root), 'host': host, 'worker_id': worker_id, 'state': 'PENDING'})
+
+
+def record_failed_spawn(runtime, host, worker_id):
+    """The OS rejected Popen. No PID exists to wait for or recover."""
+    if runtime.enabled:
+        _host_record(runtime, worker_id, 'host_launches', {
+            'runtime_id': runtime.runtime_id, 'generation': runtime.generation, 'root': str(runtime.root),
+            'host': host, 'worker_id': worker_id, 'state': 'NOT_STARTED'})
 
 
 def record_host_process(runtime: RuntimeNamespace, host: str, worker_id: str, process) -> Path | None:

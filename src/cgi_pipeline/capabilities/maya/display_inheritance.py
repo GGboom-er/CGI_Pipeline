@@ -3,7 +3,8 @@ from __future__ import annotations
 
 DISPLAY_ATTRS = ("visibility", "lodVisibility", "overrideEnabled", "overrideVisibility",
                  "overrideDisplayType", "overrideShading", "overrideTexturing",
-                 "overrideLevelOfDetail", "overridePlayback", "overrideRGBColors", "overrideColor")
+                 "overrideLevelOfDetail", "overridePlayback", "overrideRGBColors", "overrideColor",
+                 "overrideColorR", "overrideColorG", "overrideColorB")
 
 
 def display_state(cmds, node):

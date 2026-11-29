@@ -1,0 +1,67 @@
+version: 1.0.0
+executor: maya
+capability: rigging.skin
+stages:
+- rigging
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+statuses:
+- SUCCESS
+- ERROR
+errors:
+  MAYA_SKIN_OPERATION_FAILED: Invalid mesh, binding, influence or weight data; see
+    receipt error.
+recovery:
+- Inspect the exact binding and influences; correct the explicit request before retrying.
+tests:
+  contract: tests/test_skin_cluster_tools.py
+  smoke: Independent Maya disposable scene and native undo/redo.
+implementation:
+  status: implemented
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_skin_cluster_tools.py
+api_id: maya.rig.skin.rename
+operation: rename
+targets:
+- skin_cluster
+access: write
+effects:
+  scene_write: Renames only the skinCluster; does not alter skeleton, geometry, weights
+    or connections.
+modes:
+- apply
+inputs:
+  mesh:
+    type: string
+    required: true
+    description: Exact output mesh transform or shape.
+  skin_cluster:
+    type: string
+    default: ''
+    description: Explicit skinCluster when the mesh has multiple bindings.
+  name:
+    type: string
+    default: ''
+    description: Exact literal skinCluster leaf name. Empty uses namespace-preserving
+      modelShortNameSC; collisions fail.
+preconditions:
+- One exact binding. Requested name is unused or is the current name. Native undo
+  enabled.
+idempotent: true
+outputs:
+  shape: Output shape.
+  old_name: Previous binding name.
+  skin_cluster: Resulting binding name.
+help:
+  summary: Apply the modelNameSC naming convention to one exact skinCluster.
+  usage: Use api_help.scoped_calls and bind the exact session.
+  scenario: Deterministic naming for skinned models.
+  safety: Name collisions fail and the native rename is undoable.
+handler: cgi_pipeline.capabilities.maya.rig.skin.core:rename_skin

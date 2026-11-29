@@ -71,6 +71,7 @@ def test_check_hierarchy_helpers_are_executable_without_scene_mutation():
         mod = importlib.import_module(
             "cgi_pipeline.capabilities.maya.rig.maya_check_asset_hierarchy.maya_check_asset_hierarchy"
         )
+        mod = importlib.reload(mod)
         assert mod._valid_meshes_under("|root") == ["|root|mesh"]
         safe, review = mod._classify_top_nodes([])
         assert safe == [] and review == []
@@ -144,7 +145,8 @@ def test_hierarchy_without_shapes_keeps_joint_and_transform_subclasses():
 
 
 def test_hierarchy_unknown_root_is_an_error_receipt():
-    modules = _maya_modules(types.SimpleNamespace(objExists=lambda _node: False))
+    modules = _maya_modules(types.SimpleNamespace(objExists=lambda _node: False,
+                                                 ls=lambda *_args, **_kwargs: []))
     with patch.dict(sys.modules, modules):
         mod = importlib.import_module(
             "cgi_pipeline.capabilities.maya.rig.maya_get_hierarchy.adapter"
@@ -172,6 +174,7 @@ def test_check_hierarchy_block_on_fail_preserves_audit_status():
         mod = importlib.import_module(
             "cgi_pipeline.capabilities.maya.rig.maya_check_asset_hierarchy.maya_check_asset_hierarchy"
         )
+        mod = importlib.reload(mod)
         mod._required_root_from_config = lambda _project, _stage: ("|Group|Geometry|cache", [])
         adapter = importlib.import_module(
             "cgi_pipeline.capabilities.maya.rig.maya_check_asset_hierarchy.adapter"
@@ -197,6 +200,7 @@ def test_check_hierarchy_missing_project_config_is_blocked():
         mod = importlib.import_module(
             "cgi_pipeline.capabilities.maya.rig.maya_check_asset_hierarchy.maya_check_asset_hierarchy"
         )
+        mod = importlib.reload(mod)
         mod._required_root_from_config = lambda *_args: (_ for _ in ()).throw(
             FileNotFoundError("项目配置不存在")
         )
@@ -264,6 +268,7 @@ def test_fix_shape_names_empty_scene_is_idempotent():
         mod = importlib.import_module(
             "cgi_pipeline.capabilities.maya.rig.maya_fix_shape_names.maya_fix_shape_names"
         )
+        mod = importlib.reload(mod)
         receipt = mod.execute({"parameters": {}, "source_path": ""})
     assert receipt["api_id"] == "maya_fix_shape_names"
     assert receipt["status"] == "SUCCESS"

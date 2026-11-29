@@ -1,0 +1,60 @@
+api_id: pipeline.asset.write_compare_result
+version: 1.1.0
+executor: pipeline
+capability: asset.compare
+operation: write
+stages:
+- rigging
+targets:
+- metadata
+access: write
+effects:
+  file_write: Atomically publishes the supplied comparison JSON to the explicit writable
+    path.
+execution_modes:
+- background
+surfaces:
+- service
+modes:
+- apply
+inputs:
+  compare_result:
+    type: object
+    required: false
+    description: Complete compare_result.v1 document. Supply exactly one of compare_result and compare_task_id.
+  compare_task_id:
+    type: string
+    required: false
+    description: Successful maya_compare_asset_in_scene task ID in this workspace.
+  output_path:
+    type: string
+    required: true
+    description: Exact output JSON path.
+preconditions:
+- Use the result of the scene comparison.
+idempotent: false
+outputs:
+  output_path: Published report.
+  metrics: Compact comparison counts when using compare_task_id.
+statuses:
+- SUCCESS
+- ERROR
+- BLOCKED
+errors:
+  API_OPERATION_ERROR: Inspect the returned error.
+recovery:
+- Verify inputs and destination.
+help:
+  summary: 将已得到的资产比较结果写入 JSON。
+  usage: Bind the arguments returned by api_help.
+  scenario: 将已得到的资产比较结果写入 JSON。
+  safety: See effects and preconditions.
+tests:
+  contract: tests/test_scoped_tools.py
+verification:
+  level: contract_tested
+  evidence:
+  - tests/test_scoped_tools.py
+implementation:
+  status: implemented
+handler: cgi_pipeline.capabilities.pipeline.asset.write_compare_result.handler:execute

@@ -222,10 +222,21 @@ def entry():
 
 def test_create_mesh_validates_before_any_scene_mutation(writers):
     build, _sync, state = writers
-    malformed = dict(entry(), normals_fv=[0, 0, 0] * 3)
+    malformed = dict(entry(), normals_fv=[float('nan'), 0, 0] * 3)
     with pytest.raises(ValueError):
         build.create_mesh('bad', malformed)
     assert state.events == []
+
+
+@pytest.mark.parametrize('all_zero', [False, True])
+def test_create_mesh_preserves_valid_corners_and_warns_for_zeros(writers, all_zero):
+    build, _sync, state = writers
+    data = entry()
+    data['normals_fv'] = [0, 0, 0] * 3 if all_zero else [0, 0, 1, 0, 0, 0, 1, 0, 0]
+    _, warnings = build.create_mesh('mesh', data)
+    assert warnings == [f'{3 if all_zero else 1} 个零长度面角法线保留 Maya 自动法线']
+    writes = [event for event in state.events if event[0] == 'normals']
+    assert writes == ([] if all_zero else [('normals', [(0, 0, 1), (1, 0, 0)], [0, 0], [0, 2])])
 
 
 def test_create_mesh_world_data_is_only_absolute_parented(writers):
@@ -251,7 +262,7 @@ def test_build_checks_all_meshes_before_hierarchy_changes(writers, monkeypatch, 
     source = tmp_path / 'source.abc'
     source.write_bytes(b'fixture')
     source_info = {'meshes': {'|validShape': entry(), '|badShape': dict(entry(), uv_indices=[10] * 3)}}
-    monkeypatch.setattr(abc_reader, 'read_abc_as_info', lambda _path: source_info)
+    monkeypatch.setattr(abc_reader, 'read_abc_as_info', lambda _path, **kwargs: source_info)
     result = build.execute({'parameters': {'abc_path': str(source)}})
     assert result['status'] == 'ERROR'
     assert state.events == []

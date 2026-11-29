@@ -22,11 +22,11 @@ modes:
 inputs:
   source:
     type: string
-    default: ''
+    required: true
     description: 源路径（文件或目录的完整路径）
   destination:
     type: string
-    default: ''
+    required: true
     description: 目标路径（文件或目录的完整路径）
   overwrite:
     type: boolean
@@ -59,7 +59,7 @@ recovery:
 - 失败时检查任务报告中的错误与恢复建议。
 help:
   summary: 通用文件拷贝：source → destination，文件或目录均可。纯文件系统操作，不启动任何 DCC。
-  usage: execute_api(pipeline.pipeline.copy_files, params={...})
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 通用文件拷贝：source → destination，文件或目录均可。纯文件系统操作，不启动任何 DCC。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

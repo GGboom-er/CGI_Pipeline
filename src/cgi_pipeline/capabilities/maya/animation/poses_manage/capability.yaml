@@ -49,7 +49,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {MAYA_ANIMATION_OPERATION_FAILED: "Pose validation, storage, application or readback failed."}
 recovery: [Correct long paths, writable attributes and explicit mirror maps; failed writes roll back one Maya undo chunk.]
-help: {summary: "List, save, load or explicitly mirror bounded scene-local numeric Maya poses.", usage: "execute_api(maya.animation.poses.manage, params={action, name, nodes, attributes})", scenario: "Capture controller TRS poses and reapply or explicitly map them without external files.", safety: "No naming-based mirror inference, arbitrary scripts, external files or non-scalar payloads; writes use one undo chunk."}
+help: {summary: "List, save, load or explicitly mirror bounded scene-local numeric Maya poses.", usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: "Capture controller TRS poses and reapply or explicitly map them without external files.", safety: "No naming-based mirror inference, arbitrary scripts, external files or non-scalar payloads; writes use one undo chunk."}
 tests: {contract: tests/test_maya_animation_expressions_poses.py, smoke: "Foreground save, load and explicit mirror with rollback."}
 implementation: {status: implemented, module: maya.animation.poses_manage.core:execute}
 verification: {level: contract_tested, evidence: [tests/test_maya_animation_expressions_poses.py]}

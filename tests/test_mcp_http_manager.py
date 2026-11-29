@@ -27,7 +27,7 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 def _manager_python() -> Path:
     candidates = [
-        str(PROJECT_ROOT.parents[3] / ".conda_envs" / "brain" / "python.exe"),
+        json.loads((PROJECT_ROOT / ".mcp.json").read_text("utf-8"))["mcpServers"]["cgi_pipeline"]["command"],
     ]
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
@@ -295,6 +295,7 @@ class McpHttpManagerTests(unittest.TestCase):
             },
         )
 
+        original_bytes = self._pid_file(port).read_bytes()
         completed, payload = self._run_manager("stop", port)
 
         self.assertNotEqual(completed.returncode, 0)
@@ -302,7 +303,7 @@ class McpHttpManagerTests(unittest.TestCase):
         self.assertIn("Refusing to stop unmanaged listener", str(payload["error"]))
         self.assertIsNone(child.poll())
         self.assertEqual(self._listener_pid(port), child.pid)
-        self.assertFalse(self._pid_file(port).exists())
+        self.assertEqual(self._pid_file(port).read_bytes(), original_bytes)
 
     def test_metadata_for_other_cgi_port_never_stops_that_service(self) -> None:
         source_port = self._free_port()
@@ -314,25 +315,27 @@ class McpHttpManagerTests(unittest.TestCase):
         stale_metadata = dict(source_metadata)
         stale_metadata["port"] = stale_port
         self._write_metadata(stale_port, stale_metadata)
+        original_stale_bytes = self._pid_file(stale_port).read_bytes()
 
         stopped, stop_payload = self._run_manager("stop", stale_port)
 
-        self.assertEqual(stopped.returncode, 0, stopped.stderr)
-        self.assertEqual(stop_payload["status"], "STOPPED")
-        self.assertFalse(stop_payload["managed"])
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertEqual(stop_payload["status"], "ERROR")
         self._assert_process_alive(source_pid)
         self.assertEqual(self._listener_pid(source_port), source_pid)
         status, status_payload = self._run_manager("status", source_port)
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertTrue(status_payload["managed"])
-        self.assertFalse(self._pid_file(stale_port).exists())
+        self.assertEqual(self._pid_file(stale_port).read_bytes(), original_stale_bytes)
 
         reused_pid_metadata = dict(source_metadata)
         reused_pid_metadata["creation_time"] = "2000-01-01T00:00:00.0000000Z"
         self._write_metadata(source_port, reused_pid_metadata)
+        original_reused_bytes = self._pid_file(source_port).read_bytes()
         refused, refused_payload = self._run_manager("stop", source_port)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("metadata_creation_time_mismatch", str(refused_payload["error"]))
+        self.assertEqual(self._pid_file(source_port).read_bytes(), original_reused_bytes)
         self._assert_process_alive(source_pid)
         self.assertEqual(self._listener_pid(source_port), source_pid)
 
@@ -395,7 +398,7 @@ class McpHttpManagerTests(unittest.TestCase):
             "MCP_HOST": "127.0.0.1",
             "MCP_PORT": str(port),
             "PYTHONNOUSERSITE": "1",
-            "PYTHONPATH": str(PROJECT_ROOT / "src"),
+            "PYTHONPATH": os.pathsep.join(filter(None, (str(PROJECT_ROOT / "src"), environment.get("PYTHONPATH")))),
         })
         child = subprocess.Popen(
             [str(self.python), "-s", "-m", "cgi_pipeline.server.server", "--http"],

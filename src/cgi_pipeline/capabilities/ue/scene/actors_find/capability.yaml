@@ -24,7 +24,7 @@ outputs:
 statuses: [SUCCESS, ERROR]
 errors: {UE_SCENE_CORE_OPERATION_FAILED: Invalid query or editor context.}
 recovery: [Correct the query or reduce max_items.]
-help: {summary: Find loaded-level UE actors., usage: "execute_api(ue.scene.actors.find, params={patterns, class_name})", scenario: Discover actors before edits., safety: Read-only and bounded.}
+help: {summary: Find loaded-level UE actors., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Discover actors before edits., safety: Read-only and bounded.}
 tests: {contract: tests/test_ue_scene_core_apis.py, smoke: UE5 Editor loaded-level query.}
 handler: cgi_pipeline.capabilities.ue.scene_core:find_actors
 implementation: {status: implemented}

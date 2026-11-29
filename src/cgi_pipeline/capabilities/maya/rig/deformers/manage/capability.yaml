@@ -1,25 +1,69 @@
 api_id: maya.rig.deformers.manage
-version: 1.0.2
+version: 1.1.0
 executor: maya
 capability: rigging.deformers
 operation: manage
-stages: [rigging]
-targets: [deformer, geometry]
+stages:
+- rigging
+targets:
+- deformer
+- geometry
 access: destructive
 effects:
-  scene_write: 'action=create: Creates one native cluster, lattice, or nonlinear deformer. action=set_envelope: Sets one envelope
-    value. action=delete: Deletes one supported deformer.'
-execution_modes: [local, foreground, background]
-surfaces: [maya, service]
-modes: [apply]
+  scene_write: 'action=create: Creates one native cluster, lattice, or nonlinear deformer.
+    action=set_envelope: Sets one envelope value. action=delete: Deletes one supported
+    deformer.'
+execution_modes:
+- local
+- foreground
+- background
+surfaces:
+- maya
+- service
+modes:
+- apply
 inputs:
-  action: {type: string, required: true, choices: [create, set_envelope, delete], description: Canonical deformer action.}
-  geometry: {type: string, description: Existing geometry for create.}
-  deformer_type: {type: string, default: cluster, choices: [cluster, lattice, bend, twist, flare, sine, squash, wave], description: Explicit supported native deformer type.}
-  deformer: {type: string, description: Existing supported deformer for edit or delete.}
-  envelope: {type: number, description: Envelope value from 0 to 1.}
-  name: {type: string, description: Optional unique deformer leaf name.}
-preconditions: [Use maya.rig.blendshape.manage for blendShape targets., Wrap is intentionally excluded until an explicit driver and base contract exists.]
+  action:
+    type: string
+    required: true
+    choices:
+    - create
+    - set_envelope
+    - delete
+    description: Canonical deformer action.
+  geometry:
+    type: string
+    description: Existing geometry for create.
+  deformer_type:
+    type: string
+    default: cluster
+    choices:
+    - cluster
+    - lattice
+    - bend
+    - twist
+    - flare
+    - sine
+    - squash
+    - wave
+    description: Explicit supported native deformer type.
+  deformer:
+    type: string
+    description: Existing supported deformer for edit or delete.
+  envelope:
+    type: number
+    description: Envelope value from 0 to 1.
+  name:
+    type: string
+    description: Optional unique deformer leaf name.
+  components:
+    type: array
+    default: []
+    description: 'For cluster only: exact NURBS surface .cv[u0:u1][v0:v1] ranges on
+      geometry; indices validated before mutation. Empty deforms the full geometry.'
+preconditions:
+- Use maya.rig.blendshape.manage for blendShape targets.
+- Wrap is intentionally excluded until an explicit driver and base contract exists.
 idempotent: false
 outputs:
   action: Executed action.
@@ -30,11 +74,34 @@ outputs:
   deleted: Deleted deformer path.
   before: 'Optional by action: before returned by the source implementation.'
   after: 'Optional by action: after returned by the source implementation.'
-statuses: [SUCCESS, ERROR]
-errors: {MAYA_RIG_DEFORMERS_MANAGE_FAILED: "Validation, native mutation, readback, or rollback failed."}
-recovery: [Use an existing geometry or supported deformer and retry.]
-help: {summary: Create, edit, or delete native Maya cluster, lattice, and nonlinear deformers., usage: "execute_api(maya.rig.deformers.manage, params={action, geometry, deformer_type})", scenario: Apply common deformation building blocks without selection-dependent scripts., safety: Unsupported incomplete generic wrap and blendShape creation is rejected.}
-tests: {contract: tests/test_maya_rig_p1_batch3.py, smoke: Maya 2025.3 foreground create/envelope/delete then undo.}
-implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_maya_rig_p1_batch3.py]}
+statuses:
+- SUCCESS
+- ERROR
+errors:
+  MAYA_RIG_DEFORMERS_MANAGE_FAILED: Validation, native mutation, readback, or rollback
+    failed.
+recovery:
+- Use an existing geometry or supported deformer and retry.
+help:
+  summary: Create
+  edit: null
+  or delete native Maya cluster: null
+  lattice: null
+  and nonlinear deformers.: null
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: Apply common deformation building blocks without selection-dependent scripts.
+  safety: Unsupported incomplete generic wrap and blendShape creation is rejected.
+tests:
+  contract: tests/test_maya_rig_p1_batch3.py
+  smoke: Maya 2025.3 foreground create/envelope/delete then undo.
+implementation:
+  status: implemented
+verification:
+  level: live_tested
+  evidence:
+  - tests/test_maya_rig_p1_batch3.py
+  - docs/maya_binding_api.md
+  - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
+  scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits
+    and exact cases are in the audit report.
 handler: cgi_pipeline.capabilities.maya.rig.rig_deformation_ops:manage_deformers

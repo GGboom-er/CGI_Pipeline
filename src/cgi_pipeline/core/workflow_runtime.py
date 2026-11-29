@@ -50,10 +50,18 @@ def _cleanup(payload, record, pool, service):
         raise RuntimePoolError('RUNTIME_BINDING_INVALID', 'Cleanup is restricted to this workflow operation.')
     if row['active_task'] or row['pending']:
         return False
-    result = RuntimeControl(pool, service).release({
-        **{key: row[key] for key in ('project', 'workspace_id', 'runtime_id', 'generation')},
-        'discard': True})
-    _record(payload, {'phase': 'RELEASED' if result.get('released') else 'RETAINED',
+    try:
+        result = RuntimeControl(pool, service).release({
+            **{key: row[key] for key in ('project', 'workspace_id', 'runtime_id', 'generation')},
+            'discard': False})
+    except RuntimePoolError as exc:
+        if exc.code in ('RUNTIME_CONTROL_BUSY', 'RUNTIME_BUSY', 'RUNTIME_GENERATION_MISMATCH'):
+            return False
+        raise
+    phase = 'RETAINED'
+    if result.get('released'):
+        phase = 'RELEASED' if result.get('status') == 'SUCCESS' else 'EXIT_FAILED'
+    _record(payload, {'phase': phase,
                       'reason': result.get('error', ''), 'cleanup': result})
     return True
 
@@ -83,7 +91,12 @@ def attach_progress(result):
         phase = record.get('phase')
         if is_success(result.get('status')):
             result['business_status'] = result['status']
-            if phase == 'RETAINED':
+            if phase == 'EXIT_FAILED':
+                cleanup = record.get('cleanup') or {}
+                result.update(status='ERROR', terminal=True,
+                              error_code=cleanup.get('error_code') or 'RUNTIME_HOST_EXIT_FAILED',
+                              error=record.get('reason') or 'Runtime exit was not confirmed clean.')
+            elif phase == 'RETAINED':
                 result.update(status='NEEDS_ATTENTION', error_code='WORKFLOW_RUNTIME_RETAINED',
                               error=record.get('reason', 'Runtime requires inspection.'))
             elif phase != 'RELEASED':
@@ -110,17 +123,16 @@ def advance(payload, *, pool=None, service=None, app=None):
         raise RuntimePoolError('RUNTIME_OPERATION_INVALID', 'Admission lock cannot be a link.')
     with FileLock(str(lock), timeout=0):
         record = _record(payload)
-        if record.get('phase') in ('RELEASED', 'RETAINED', 'FAILED', 'CANCELLED'):
+        if record.get('phase') in ('RELEASED', 'RETAINED', 'EXIT_FAILED', 'FAILED', 'CANCELLED'):
             return True
         saved = runtime_operation._cached(run, result_path, payload['task_id'])
         if saved is not None:
             runtime_operation._validate_cached_identity(payload, saved)
             if not record.get('lease'):
                 return True
-            if (not is_success(saved['status'])
-                    or not _saved_outputs_valid(payload, saved)):
+            if is_success(saved['status']) and not _saved_outputs_valid(payload, saved):
                 _record(payload, {'phase': 'RETAINED', 'reason':
-                                  'Failure or incomplete save: scene and diagnostics retained; no replay.'})
+                                  'Incomplete delivery save: scene and diagnostics retained; no replay.'})
                 return True
             return _cleanup(payload, record, pool, service)
         if record.get('phase') in ('DISPATCHING', 'DISPATCHED'):
@@ -139,14 +151,14 @@ def advance(payload, *, pool=None, service=None, app=None):
                 return _cleanup(payload, record, pool, service)
             _record(payload, {'phase': 'CANCELLED'})
             return True
-        # Workspaces remain serial, including resident operations. Never hold
-        # the execution lock while waiting for resource availability.
+        # Fence this operation only. Independent workflows own separate scenes;
+        # RuntimePool atomically admits memory and the executor locks its runtime.
         try:
             with FileLock(str(execution_lock), timeout=0):
                 lease = pool.acquire_workflow(workspace.workspace_project(payload),
                                               payload['workspace_id'], payload['task_id'])
         except Timeout:
-            _record(payload, {'phase': 'WAITING', 'reason': 'WORKSPACE_BUSY'})
+            _record(payload, {'phase': 'WAITING', 'reason': 'OPERATION_BUSY'})
             return False
         except RuntimePoolError as exc:
             if exc.code != 'RUNTIME_MEMORY_LOW':
@@ -157,6 +169,14 @@ def advance(payload, *, pool=None, service=None, app=None):
         service.ensure(lease)
         lease = pool.validate(lease)
         payload = dict(payload, runtime=lease, scene_action='open')
+        from cgi_pipeline.core import runtime_version
+        try:
+            required = runtime_version.require_local(runtime_version.LOADED_VERSION, 'workflow scheduler')
+            payload['runtime_version'] = runtime_version.execution_delivery_version(required, lease)
+        except RuntimePoolError as exc:
+            _terminal(payload, 'BLOCKED', exc.code, str(exc))
+            _cleanup(payload, _record(payload), pool, service)
+            return True
         pool.reserve(lease, payload['task_id'])
         _record(payload, {'phase': 'DISPATCHING', 'lease': lease, 'dispatched_at': time.time()})
         if app is None:
@@ -177,6 +197,12 @@ def register_tasks(app):
     @app.task(bind=True, name='cgi_pipeline.core.workflow_runtime.run', max_retries=None)
     def run(self, payload):
         try:
+            from cgi_pipeline.core.runtime_version import check_delivery
+            try:
+                check_delivery(payload)
+            except RuntimePoolError as exc:
+                _terminal(payload, 'BLOCKED', exc.code, str(exc))
+                return {'task_id': payload['task_id'], 'status': 'BLOCKED', 'error_code': exc.code}
             complete = advance(payload)
         except Timeout:
             complete = False

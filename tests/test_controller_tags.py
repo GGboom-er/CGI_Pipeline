@@ -75,7 +75,11 @@ def test_repeated_prepare_creates_no_duplicate_tags(monkeypatch):
     class Host:
         def referenceQuery(self, *a, **k): return False
         def ls(self, **k): return []
-        def undoInfo(self, **k): return 'ControllerTags'
+        def undoInfo(self, **k):
+            if k.get('openChunk'): self.chunk = k['chunkName']
+            if k.get('query') and k.get('state'): return True
+            if k.get('query') and k.get('undoQueueEmpty'): return False
+            if k.get('query') and k.get('undoName'): return self.chunk
         def controller(self, node): state.update(tagged=True, created=state['created']+1)
         def listConnections(self, *a, **k): return ['hand_tag']
         def getAttr(self, plug): return 0 if plug.endswith('visibilityMode') else True
@@ -95,7 +99,11 @@ def test_failed_tag_edit_undoes_nodes_and_restores_host(monkeypatch):
         def pluginInfo(self, *a, **k): return True
         def referenceQuery(self, *a, **k): return False
         def ls(self, **k): return []
-        def undoInfo(self, **k): return 'ControllerTags'
+        def undoInfo(self, **k):
+            if k.get('openChunk'): self.chunk = k['chunkName']
+            if k.get('query') and k.get('state'): return True
+            if k.get('query') and k.get('undoQueueEmpty'): return False
+            if k.get('query') and k.get('undoName'): return self.chunk
         def controller(self, node): calls.append('tag')
         def listConnections(self, *a, **k): return []
         def undo(self): calls.append('undo')

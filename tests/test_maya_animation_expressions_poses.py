@@ -47,6 +47,7 @@ class MayaCmds:
         candidates = list(self.nodes)
         if value is not None:
             values = value if isinstance(value, list) else [value]
+            values = [v[5:] if isinstance(v, str) and v.startswith('uuid:') else v for v in values]
             candidates = [
                 node for node in candidates
                 if node in values or node.rsplit("|", 1)[-1] in values

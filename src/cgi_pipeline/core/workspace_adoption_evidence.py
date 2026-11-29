@@ -97,9 +97,8 @@ def read_sealed(root, relative, expected_digest):
 
 def target_path(project, business_task_id):
     workspace._validate_id(business_task_id)
-    if (not isinstance(project, str) or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,79}', project)
-            or project in ('.', '..') or run_archive._safe_segment(project) != project
-            or run_archive._safe_segment(business_task_id) != business_task_id):
+    workspace.workspace_project({'workspace_project': project})
+    if run_archive._safe_segment(business_task_id) != business_task_id:
         refuse('IDENTITY_INVALID', 'Target identity cannot be truncated or normalized.')
     target = run_archive.PROJECT_ROOT / 'projects' / project / business_task_id
     local_chain(target)

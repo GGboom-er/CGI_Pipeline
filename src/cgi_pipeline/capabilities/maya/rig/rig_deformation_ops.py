@@ -88,11 +88,16 @@ def _blendshape_target(cmds, params: dict[str, Any], *, remove: bool) -> dict[st
     target, target_shape = _mesh(cmds, params["target_mesh"])
     _validate_topology(cmds, base_shape, target_shape)
     raw_index = params.get("index")
+    occupied = set(cmds.getAttr(f"{node}.weight", multiIndices=True) or [])
     if raw_index is None:
         if remove:
             raise ValueError("remove_target requires an explicit target index")
-        raw_index = int(cmds.blendShape(node, query=True, weightCount=True) or 0)
+        raw_index = max(occupied, default=-1) + 1
     index = integer(raw_index, "index", minimum=0, maximum=9999)
+    if not remove and index in occupied:
+        raise ValueError('Target index already exists; adding a target must not replace it')
+    if remove and index not in occupied:
+        raise ValueError('Target index does not exist')
     full_weight = finite(params.get("full_weight", 1.0), "full_weight", minimum=0.001)
     initial = finite(params.get("weight", 0.0), "weight", minimum=0.0, maximum=1.0)
 
@@ -170,6 +175,31 @@ def _deformer(cmds, node: str) -> str:
     return path
 
 
+def _surface_components(cmds, geometry, components):
+    """Validate exact CV ranges before Maya mutates deformer membership."""
+    import re
+    import maya.api.OpenMaya as om
+    if not isinstance(components, list) or not components:
+        raise ValueError('components must be a nonempty array of surface CV ranges')
+    shapes = [geometry] if cmds.nodeType(geometry) == 'nurbsSurface' else (
+        cmds.listRelatives(geometry, shapes=True, noIntermediate=True, fullPath=True) or [])
+    if len(shapes) != 1 or cmds.nodeType(shapes[0]) != 'nurbsSurface':
+        raise ValueError('Explicit components currently require one NURBS surface')
+    selection = om.MSelectionList(); selection.add(shapes[0])
+    surface = om.MFnNurbsSurface(selection.getDagPath(0))
+    resolved = []
+    for value in components:
+        match = re.fullmatch(r'(.+)\.cv\[(\d+)(?::(\d+))?\]\[(\d+)(?::(\d+))?\]', value)
+        if not match or long_path(cmds, match[1]) not in {geometry, shapes[0]}:
+            raise ValueError('Every component must name an exact CV range on the given surface')
+        u0, u1 = int(match[2]), int(match[3] or match[2])
+        v0, v1 = int(match[4]), int(match[5] or match[4])
+        if not (0 <= u0 <= u1 < surface.numCVsInU and 0 <= v0 <= v1 < surface.numCVsInV):
+            raise ValueError('Surface CV range is out of bounds')
+        resolved.append(f'{shapes[0]}.cv[{u0}:{u1}][{v0}:{v1}]')
+    return resolved
+
+
 def manage_deformers(params: dict, context) -> dict:
     began = started()
     cmds = cmds_from(context)
@@ -187,10 +217,16 @@ def manage_deformers(params: dict, context) -> dict:
             kwargs = {}
             if params.get("name"):
                 kwargs["name"] = leaf_name(params["name"], "name")
+                if cmds.objExists(kwargs['name']):
+                    raise ValueError('Requested deformer name already exists')
+            components = params.get('components') or []
+            if components and deformer_type != 'cluster':
+                raise ValueError('Explicit surface CV components currently support cluster only')
+            members = _surface_components(cmds, geometry, components) if components else geometry
 
             def create():
                 if deformer_type == "cluster":
-                    result = cmds.cluster(geometry, **kwargs) or []
+                    result = cmds.cluster(members, **kwargs) or []
                 elif deformer_type == "lattice":
                     result = cmds.lattice(geometry, **kwargs) or []
                 else:
@@ -205,7 +241,7 @@ def manage_deformers(params: dict, context) -> dict:
 
             nodes = undo_mutation(cmds, "maya.rig.deformers.manage", create, verify)
             return {"action": action, "geometry": geometry, "deformer_type": deformer_type,
-                    "deformer": nodes[0], "auxiliary_nodes": nodes[1:]}
+                    "deformer": nodes[0], "auxiliary_nodes": nodes[1:], 'components': components}
         if action == "set_envelope":
             node = _deformer(cmds, params["deformer"])
             value = finite(params["envelope"], "envelope", minimum=0.0, maximum=1.0)

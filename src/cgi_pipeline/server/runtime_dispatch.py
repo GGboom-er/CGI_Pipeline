@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from cgi_pipeline.core import runtime_version
+
+MCP_VERSION = runtime_version.LOADED_VERSION
 
 from cgi_pipeline.core.runtime_pool import RuntimePool, RuntimePoolError
 from cgi_pipeline.core.runtime_services import RuntimeService
@@ -58,8 +61,22 @@ def prepare_dispatch(payload, executor, ensure_legacy):
     # The caller resolves executor from its validated catalog snapshot. Pipeline
     # APIs use the existing file/service worker, not a DCC scene lane, even when
     # their business workspace also contains an old or current scene binding.
+    target = (payload.get('api_context') or {}).get('session_ref')
+    if target:
+        # Exact resident operations must never allocate, restart or adopt a host.
+        pool = RuntimePool()
+        row = next((r for r in pool.status(workspace_project(payload), payload['workspace_id'])
+                    if r['runtime_id'] == target['runtime_id'] and r['generation'] == target['generation']
+                    and r.get('lifecycle', 'resident') == 'resident'), None)
+        if row is None or row['state'] in ('LOST', 'DRAINING'):
+            raise RuntimePoolError('SESSION_UNAVAILABLE', 'The requested resident session is gone')
+        payload['runtime'] = row
+        payload['api_context']['runtime'] = row
+        return row['queue']
     temporary_workflow = (payload.get('_workflow_plan', {}).get('runtime_lifecycle') == 'temporary')
-    if executor == 'pipeline' or temporary_workflow:
+    owned_start = (payload.get('api_id') == 'pipeline.runtime.start' or
+                   any(step.get('api_id') == 'pipeline.runtime.start' for step in payload.get('api_chain', [])))
+    if (executor == 'pipeline' and not owned_start) or temporary_workflow:
         payload.pop('runtime', None)
         if isinstance(payload.get('api_context'), dict):
             payload['api_context'].pop('runtime', None)
@@ -77,6 +94,8 @@ def prepare_dispatch(payload, executor, ensure_legacy):
 
 
 def send_task(app, name, payload, queue):
+    required = runtime_version.require_local(MCP_VERSION, 'MCP')
+    payload['runtime_version'] = runtime_version.execution_delivery_version(required, payload.get('runtime'))
     if (name == 'cgi_pipeline.core.tasks.execute_workflow'
             and payload.get('_workflow_plan', {}).get('runtime_lifecycle') == 'temporary'):
         try:

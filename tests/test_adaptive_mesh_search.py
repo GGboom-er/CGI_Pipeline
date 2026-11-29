@@ -1,6 +1,16 @@
 import numpy as np
 import pytest
 from cgi_pipeline.capabilities.maya.asset.mesh_reduce import search,grouping
+
+
+def test_zero_area_shell_is_retained_without_blocking_other_shell_reduction():
+    import numpy as np
+    import pytest
+    pytest.importorskip('igl')
+    points=np.array([[0,0,0],[1,0,0],[0,1,0],[2,0,0],[3,0,0],[4,0,0]],dtype=float)
+    result=grouping.plan(points,np.array([[0,1,2],[3,4,5]]),np.arange(2),minimal_faces=0)
+    assert [g['faces'] for g in result['groups'] if not g['preserve']]==[[0]]
+    assert [g['faces'] for g in result['groups'] if g['preserve']]==[[1]]
 from cgi_pipeline.capabilities.maya.asset.mesh_reduce.construction import weight_blocks
 
 def options(**kwargs):return search.validate({'score_band':[18,25],'radius':.01,**kwargs})
@@ -142,13 +152,30 @@ def test_regional_search_groups_original_face_ids_and_maps_back(monkeypatch):
         return {'node':'piece','source_vertex_ids':[0,2,3],'before_faces':1,'after_faces':1,
                 'search':{'evaluations':1}}
     monkeypatch.setattr(adaptive.numeric,'run',plan)
-    monkeypatch.setattr(adaptive.cached_reduce,'solve',solve)
+    monkeypatch.setattr(adaptive.cached_reduce,'_solve_validated',solve)
     monkeypatch.setattr(adaptive.constraints,'face_features',lambda c:np.zeros((2,2)))
     monkeypatch.setattr(adaptive.geo,'modules',lambda:(SimpleNamespace(polyEvaluate=lambda *a,**k:1),None,None))
     monkeypatch.setattr(adaptive.geo,'snapshot',lambda node:{'points':[]})
     monkeypatch.setattr(construction,'_join',lambda pieces,name:'joined')
-    result=adaptive.reduce_partition('source',{'faces':[1],'search':{},'preserve_border':True},None,'test',cache)
+    result=adaptive.reduce_partition('source',{'faces':[1],'search':{'score_band':[18,25],'radius':.01},'preserve_border':True},None,'test',cache)
     assert result['source_vertex_ids']==[0,2,3] and result['search']['evaluations']==1
+
+
+def test_explicit_group_plan_skips_automatic_features_but_auto_plan_keeps_them(monkeypatch):
+    from cgi_pipeline.capabilities.maya.asset.mesh_reduce import adaptive
+    cache = object()
+    calls = []
+    features = np.array([[.5, .25]])
+    monkeypatch.setattr(adaptive.constraints, 'face_features', lambda value: calls.append(value) or features)
+    monkeypatch.setattr(adaptive.numeric, 'run', lambda operation, arrays, options, workdir:
+                        {'features': arrays['boundary_features']})
+    arrays = {'polygon_ids': [0], 'triangles': [[0, 1, 2]]}
+    options = {'work_groups': [{'name': 'chosen', 'faces': [0], 'reduction': 50, 'reason': 'curve'}]}
+    explicit = adaptive._plan_with_features(dict(arrays), options, None, cache)
+    assert explicit['groups'][0]['name'] == 'chosen' and calls == []
+    automatic = adaptive._plan_with_features(dict(arrays), {}, None, cache)
+    assert calls == [cache]
+    np.testing.assert_array_equal(automatic['features'], features)
 
 
 def test_temporary_density_cut_stitches_source_ids_but_keeps_uv_seam_and_distinct_shells():

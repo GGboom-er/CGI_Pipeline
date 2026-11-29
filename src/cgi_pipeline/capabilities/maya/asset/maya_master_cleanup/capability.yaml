@@ -1,5 +1,5 @@
 api_id: maya.asset.maya_master_cleanup
-version: 1.1.0
+version: 1.2.0
 name: 管线全自动清理与优化
 executor: maya
 capability: scene.cleanup
@@ -13,9 +13,10 @@ targets:
 access: destructive
 effects:
   scene_read: mode=check or fix scans project scene quality.
-  scene_write: mode=check can change currentUVSet without restoration; mode=fix deletes supported residual nodes, cameras,
+  scene_write: mode=fix deletes supported residual nodes, cameras,
     keys and UV data and runs native cleanup. The native deletion set is not statically exhaustive.
-  host_state_write: mode=fix changes cleanup optionVars and calls native host cleanup commands; results are returned in the receipt. This API does not save the scene or write a separate Markdown report.
+  host_state_write: Fix calls individual native Maya cleanup procedures, without opening the Optimize Scene Size confirmation dialog or writing user optionVars.
+  file_write: rig_update fix writes an inventory JSON inside the bound managed workspace and does not save the scene.
 execution_modes:
 - local
 - background
@@ -37,21 +38,31 @@ inputs:
   profile:
     type: string
     default: master
-    choices: [master, proxy_authoring]
-    description: proxy_authoring only lists/removes existing ngSkinTools authoring data; skips all Master cleanup, UV, camera and animation operations. Current native skin weights remain the runtime binding.
+    choices: [master, proxy_authoring, rig_update]
+    description: proxy_authoring only lists/removes existing ngSkinTools authoring data; skips all Master cleanup, UV, camera and animation operations. Current native skin weights remain the runtime binding. rig_update runs only the built-in Maya Optimize Scene Size steps on a saved work copy, before PPAS QC.
   mode:
     type: string
     default: check
     choices:
     - check
     - fix
-    description: check 返回诊断；检查可切换 currentUVSet 且当前未恢复。fix 执行清理；本 API 不保存场景。
+    description: check 返回诊断；读取各 UV set 的原生计数。fix 执行清理；本 API 不保存场景。
+  empty_transforms:
+    type: boolean
+    description: Explicitly enable or disable Maya transformOption. When omitted, master follows the Maya option (or factory default) and rig_update skips empty transforms.
+  expected_scene_sha256:
+    type: string
+    default: ""
+    description: Optional SHA-256 of the reviewed work file for rig_update fix. A mismatch blocks before cleanup.
 preconditions:
 - 项目配置通过统一 config/{project}_config.json 接口加载。
 - 后台模式由 CGI Worker 打开或复用对应 DCC 场景。
 idempotent: false
 outputs:
-  report: output.report 为结构化检查或清理结果，报告随 receipt 返回，不另写 Markdown 文件。
+  report: Native cleanup results for every category include execution status, actual count, first 20 names and remaining name count.
+  selected_categories: rig_update check only reports the configured category selection.
+  input_scene_sha256: rig_update fix returns the input scene file SHA-256.
+  inventory_path: rig_update fix writes the full actual cleanup inventory for approval and debugging inside the bound workspace.
   summary: output.summary 为操作摘要。
   items: output.items 为逐项检查或清理结果。
 statuses:
@@ -70,8 +81,8 @@ recovery:
 - 读取 api_help 获取参数、前置条件和输出。
 - 失败时检查任务报告中的错误与恢复建议。
 help:
-  summary: 基于管线项目上下文，扫描或清理未知节点、插件残留、野生相机、多余UV集、死动画帧与空骨骼权重。支持 Check（诊断，可能切换当前 UV 集）和 Fix（执行清理）两种模式；均不保存场景。
-  usage: execute_api(maya.asset.maya_master_cleanup, params={...})
+  summary: 维护 Maya Master 场景。绑定更新用 rig_update 在工作副本执行原生 Optimize Scene Size，逐项记录数量、前二十个名称、零项和跳过。
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: 基于管线项目上下文，扫描或清理未知节点、插件残留、野生相机、多余UV集、死动画帧与空骨骼权重。支持 Check（诊断，可能切换当前 UV 集）和 Fix（执行清理）两种模式；均不保存场景。
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:

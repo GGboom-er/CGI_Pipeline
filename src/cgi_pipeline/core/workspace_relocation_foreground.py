@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from cgi_pipeline.core import run_archive, workspace
+from cgi_pipeline.core.workspace_storage import validate_namespace
 
 MAX_CONFIRMATION_WINDOW_SEC = 4 * 60 * 60
 KIND = 'cgi_workspace_foreground_scope_confirmation'
@@ -73,7 +74,11 @@ def validate_confirmation(value, roots, maintenance, *, allow_expired=False):
                           for key in ('source_root', 'target_root'))
         for key, path in (('source_root', source), ('target_root', target)):
             _absolute(row[key])
-            if path.parent.parent != base or str(path) != row[key]:
+            try:
+                validate_namespace(path.parent.relative_to(base).as_posix())
+            except ValueError:
+                _refuse('Foreground confirmation requires a managed workspace namespace.')
+            if str(path) != row[key]:
                 _refuse('Foreground confirmation scopes must be canonical managed roots.')
         pair = (row['source_root'], row['target_root'])
         if (source.name != target.name or source == target or maintenance in (source, target)

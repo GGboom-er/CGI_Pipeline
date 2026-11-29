@@ -1,7 +1,9 @@
 # ── PyAlembic → Maya Mesh 纯数据构建 ──
 
 import os
+import tempfile
 import time
+import uuid
 import traceback
 
 import maya.cmds as cmds
@@ -14,7 +16,48 @@ from cgi_pipeline.core.abc_reader import validate_mesh_entry
 MAX_DETAIL_ITEMS = 20
 
 
-def create_mesh(name, mesh_data, parent_path=""):
+def _mesh_with_explicit_edges(points, edges, counts, vertices):
+    """Load native .vt/.ed/.fc arrays, including edges outside all polygon loops."""
+    oriented_edges = {}
+    for index, (a, b) in enumerate(edges):
+        if (a, b) in oriented_edges:
+            raise ValueError(f'Duplicate source edge: {a}, {b}')
+        oriented_edges[a, b] = index
+        oriented_edges[b, a] = -index - 1
+
+    # Maya's ASCII reader initializes the Shape's own geometry arrays. No input
+    # node is needed; numeric data only, and a unique transform for import.
+    name = 'nativeMesh_' + uuid.uuid4().hex
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, 'geometry.ma')
+        with open(path, 'w', encoding='ascii') as stream:
+            print('//Maya ASCII scene', file=stream)
+            print(f'createNode transform -n "{name}";', file=stream)
+            print(f'createNode mesh -n "{name}Shape" -p "{name}";', file=stream)
+            for attr, values in (('vt', points), ('ed', [(a, b, 0) for a, b in edges])):
+                for start in range(0, len(values), 1000):
+                    chunk = values[start:start + 1000]
+                    numbers = ' '.join(str(n) for row in chunk for n in row)
+                    print(f'setAttr ".{attr}[{start}:{start + len(chunk) - 1}]" {numbers};', file=stream)
+            corner = 0
+            for start in range(0, len(counts), 500):
+                chunk = counts[start:start + 500]
+                print(f'setAttr ".fc[{start}:{start + len(chunk) - 1}]" -type "polyFaces"', file=stream)
+                for count in chunk:
+                    face = vertices[corner:corner + count]
+                    corner += count
+                    print('f', count, *(oriented_edges[a, b] for a, b in zip(face, face[1:] + face[:1])), file=stream)
+                print(';', file=stream)
+        cmds.file(path, i=True, type='mayaAscii', namespace=':', ignoreVersion=True)
+    selection = om2.MSelectionList()
+    selection.add(name + '|' + name + 'Shape')
+    fn = om2.MFnMesh(selection.getDagPath(0))
+    if (fn.numVertices, fn.numEdges, fn.numPolygons) != (len(points), len(edges), len(counts)):
+        raise ValueError('Maya did not retain the supplied vertex, edge and face counts')
+    return name, fn
+
+
+def create_mesh(name, mesh_data, parent_path="", assign_default_material=True):
     """从 mesh_data 字典构建单个 Maya mesh 节点。
 
     参数:
@@ -25,27 +68,32 @@ def create_mesh(name, mesh_data, parent_path=""):
     返回:
         tuple: 构建后的节点 fullPath 和非关键警告；无效几何/必要写入失败抛异常。
     """
-    validate_mesh_entry(mesh_data)
+    validate_mesh_entry(mesh_data, allow_zero_normals=True)
     num_v = mesh_data.get("vertices", 0)
     pos = mesh_data.get("vert_positions", [])
     fc = mesh_data.get("face_counts", [])
     fi = list(mesh_data.get("face_indices", []))
-    if not (num_v and pos and fc and fi):
-        raise ValueError(f"{name}: mesh construction requires points and polygon topology")
-
-    pos_arr = om2.MFloatPointArray([(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) for i in range(num_v)])
-
-    fn = om2.MFnMesh()
-    new_obj = fn.create(pos_arr, om2.MIntArray(fc), om2.MIntArray(fi))
-    temp_name = cmds.rename(om2.MFnDependencyNode(new_obj).name(), "TEMP_" + name)
+    points = [(pos[i], pos[i + 1], pos[i + 2]) for i in range(0, len(pos), 3)]
+    explicit_edges = 'source_edges' in mesh_data or (num_v and not fc)
+    if explicit_edges:
+        temp_name, fn = _mesh_with_explicit_edges(
+            points, mesh_data.get('source_edges', []), fc, fi)
+    elif not num_v:
+        temp_name = cmds.createNode('transform', name='TEMP_' + name)
+        cmds.createNode('mesh', name=name + 'Shape', parent=temp_name)
+    else:
+        fn = om2.MFnMesh()
+        new_obj = fn.create(om2.MFloatPointArray(points), om2.MIntArray(fc), om2.MIntArray(fi))
+        temp_name = cmds.rename(om2.MFnDependencyNode(new_obj).name(), "TEMP_" + name)
 
     warnings = []
     uv_ids = list(mesh_data.get("uv_indices") or [])
 
-    try:
-        cmds.sets(temp_name, edit=True, forceElement="initialShadingGroup")
-    except Exception as e:
-        warnings.append(f"分配 initialShadingGroup 失败: {e}")
+    if assign_default_material:
+        try:
+            cmds.sets(temp_name, edit=True, forceElement="initialShadingGroup")
+        except Exception as e:
+            warnings.append(f"分配 initialShadingGroup 失败: {e}")
 
     # UV 写入
     u_arr = mesh_data.get("u_array") or []
@@ -55,17 +103,26 @@ def create_mesh(name, mesh_data, parent_path=""):
         fn.assignUVs(om2.MIntArray(fc), om2.MIntArray(uv_ids), "map1")
 
     # 与 Maya AbcImport 一致：只消费 reader 已按面序转换的显式 normals。
-    # 仅合法缺失允许自动法线；作者法线写入失败必须使调用失败。
+    # Leave only undefined corners on Maya's generated normal.
     normals_fv = list(mesh_data.get("normals_fv") or [])
     if normals_fv:
         normals = om2.MVectorArray()
-        for i in range(0, len(normals_fv), 3):
-            normals.append(om2.MVector(*normals_fv[i:i + 3]))
         face_ids = om2.MIntArray()
+        vertex_ids = om2.MIntArray()
+        corner = 0
         for face_id, face_count in enumerate(fc):
-            for _unused in range(face_count):
-                face_ids.append(face_id)
-        fn.setFaceVertexNormals(normals, face_ids, om2.MIntArray(fi))
+            for index in range(corner, corner + face_count):
+                xyz = normals_fv[index * 3:index * 3 + 3]
+                if any(xyz):
+                    normals.append(om2.MVector(*xyz))
+                    face_ids.append(face_id)
+                    vertex_ids.append(fi[index])
+            corner += face_count
+        if len(normals):
+            fn.setFaceVertexNormals(normals, face_ids, vertex_ids)
+        omitted = len(fi) - len(normals)
+        if omitted:
+            warnings.append(f'{omitted} 个零长度面角法线保留 Maya 自动法线')
 
     # 放入父层级
     if parent_path:
@@ -169,7 +226,7 @@ def execute(payload: dict) -> dict:
 
         # 读取 ABC 数据
         from cgi_pipeline.core.abc_reader import read_abc_as_info
-        info = read_abc_as_info(abc_path)
+        info = read_abc_as_info(abc_path, allow_zero_normals=True)
         all_meshes = info.get('meshes', {})
 
         if not all_meshes:
@@ -185,15 +242,14 @@ def execute(payload: dict) -> dict:
 
         # 全部外部几何必须在创建任何层级/mesh 之前通过预检。
         for dag_path, mesh_data in target_meshes.items():
-            validate_mesh_entry(mesh_data)
-            if not mesh_data.get('vertices') or not mesh_data.get('face_counts'):
-                raise ValueError(f'{dag_path}: mesh construction requires polygon topology')
+            validate_mesh_entry(mesh_data, allow_zero_normals=True)
 
         # 构建
         cmds.undoInfo(openChunk=True, chunkName="build_mesh_from_abc")
         built = []
         skipped = []
         items = []
+        warnings_by_mesh = {}
 
         try:
             for dag_path, mesh_data in target_meshes.items():
@@ -213,9 +269,12 @@ def execute(payload: dict) -> dict:
                     skipped.append(mesh_name)
                     continue
 
-                result, build_warnings = create_mesh(mesh_name, mesh_data, parent_path)
+                result, build_warnings = create_mesh(
+                    mesh_name, mesh_data, parent_path, params.get("assign_default_material", True))
                 if result:
                     built.append(result)
+                    if build_warnings:
+                        warnings_by_mesh[dag_path] = build_warnings
                     if len(items) < MAX_DETAIL_ITEMS:
                         detail = "BUILT; smoothing=" + (
                             "authored_normals" if mesh_data.get('normals_fv') else "generated_normals"
@@ -244,7 +303,7 @@ def execute(payload: dict) -> dict:
             summary_count=len(built),
             summary_label='mesh',
             items=items,
-            output={'result': {'built_meshes': built}},
+            output={'result': {'built_meshes': built}, 'warnings_by_mesh': warnings_by_mesh},
         )
 
     except Exception as e:

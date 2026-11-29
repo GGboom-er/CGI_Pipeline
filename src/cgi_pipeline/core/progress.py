@@ -21,27 +21,17 @@ import json
 import time
 import logging
 
-logger = logging.getLogger(__name__)
+from cgi_pipeline.core.redis_runtime import broker_client
 
-_redis = None
+logger = logging.getLogger(__name__)
 
 
 def _get_redis():
-    """延迟获取 Redis 连接（单例）"""
-    global _redis
-    if _redis is None:
-        try:
-            import redis
-            _redis = redis.Redis(
-                host='127.0.0.1', port=6379, db=0,
-                decode_responses=True,
-                socket_connect_timeout=2,
-            )
-            _redis.ping()
-        except Exception as e:
-            logger.warning(f'Redis 连接失败，进度推送降级为仅审计文件: {e}')
-            _redis = None
-    return _redis
+    try:
+        return broker_client()
+    except Exception:
+        logger.warning('无法取得已配置的 Redis 客户端，进度以审计文件为准。')
+        return None
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -84,7 +74,7 @@ def publish_event(workflow_id: str, event: dict):
         })
         r.expire(state_key, 86400)  # 24 小时 TTL
     except Exception as e:
-        logger.warning(f'进度事件推送失败: {e}')
+        logger.warning('进度事件推送失败，进度以审计文件为准: %s', type(e).__name__)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -124,7 +114,7 @@ def persist_outputs(workflow_id: str, all_outputs: dict):
         r.set(key, json.dumps(all_outputs, default=str, ensure_ascii=False))
         r.expire(key, 86400)  # 24 小时 TTL
     except Exception as e:
-        logger.warning(f'outputs 持久化失败: {e}')
+        logger.warning('outputs 持久化失败: %s', type(e).__name__)
 
 
 def restore_outputs(workflow_id: str) -> dict:
@@ -152,7 +142,7 @@ def mark_segment_done(workflow_id: str, seg_idx: int):
         r.sadd(key, str(seg_idx))
         r.expire(key, 86400)
     except Exception as e:
-        logger.warning(f'段完成标记失败: {e}')
+        logger.warning('段完成标记失败: %s', type(e).__name__)
 
 
 def get_completed_segments(workflow_id: str) -> set:

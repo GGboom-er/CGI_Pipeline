@@ -5,12 +5,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 from cgi_pipeline.paths import REPOSITORY_ROOT, SOURCE_ROOT
 from cgi_pipeline.contracts import validate_batch_result
-from cgi_pipeline.hosts.file_ipc import FileIpcTransport
+from cgi_pipeline.hosts.file_ipc import FileIpcTransport, exchange_scene_save
+from cgi_pipeline.hosts.managed_process import ManagedProcess
 from cgi_pipeline.hosts.runtime import build_host_env, host_runtime, record_host_process, record_host_launch
 
 load_dotenv()
 
-BLENDER_PATH = os.getenv('BLENDER_PATH', r'C:\Program Files\Blender Foundation\Blender 4.2\blender.exe')
+BLENDER_PATH = os.getenv('BLENDER_PATH', r'C:\Program Files\Blender Foundation\Blender 5.0\blender.exe')
 PROJECT_ROOT = REPOSITORY_ROOT
 ADAPTER      = str(SOURCE_ROOT / 'cgi_pipeline' / 'hosts' / 'blender' / 'adapter.py')
 IPC_TIMEOUT  = float(os.getenv('IPC_TIMEOUT_SEC', '0') or 0)
@@ -29,11 +30,16 @@ def _build_env(worker_id: str, environ=None) -> dict:
     return env
 
 
-class BlenderWorker:
+
+class BlenderWorker(ManagedProcess):
     """可复用 Blender 进程：start → run_api × N → shutdown。"""
+
+    host = 'blender'
 
     def __init__(self, source_path: str = None):
         self.worker_id  = str(uuid.uuid4())[:8]
+        self.exit_report = None
+        self.pristine = not source_path
         self.source_path = source_path
         self.process    = None
         self._environment = os.environ.copy()
@@ -47,10 +53,6 @@ class BlenderWorker:
             raise FileNotFoundError(f'Blender 未找到: {BLENDER_PATH}')
         env = _build_env(self.worker_id, self._environment)
         log_dir = self.runtime.root / 'logs'
-        log_dir.mkdir(parents=True, exist_ok=True)
-        self._stderr_log = open(log_dir / f'blender_{self.worker_id}.log', 'w')
-        flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-        
         cmd = [BLENDER_PATH, '--background']
         if self.source_path and os.path.isfile(self.source_path):
             cmd.append(self.source_path)
@@ -58,36 +60,36 @@ class BlenderWorker:
             cmd.extend(['--threads', str(self.runtime.threads)])
         cmd.extend(['--python', ADAPTER])
         
-        record_host_launch(self.runtime, 'blender', self.worker_id)
-        self.process = subprocess.Popen(
-            cmd,
-            env=env, stdout=subprocess.DEVNULL, stderr=self._stderr_log,
-            creationflags=flags,
-        )
-        try:
-            record_host_process(self.runtime, 'blender', self.worker_id, self.process)
-        except Exception:
-            self._kill_process_tree()
-            self._stderr_log.close()
-            raise
+        self.spawn(cmd, env, log_dir, launch=record_host_launch, publish=record_host_process)
         time.sleep(3)
         if self.process.poll() is not None:
-            self._stderr_log.close()
+            self.shutdown(reason='Blender startup failed')
             err = (log_dir / f'blender_{self.worker_id}.log').read_text()[:500]
             raise RuntimeError(f'Blender 启动失败: {err}')
 
     def run_api(self, payload: dict) -> dict:
         task_id = payload['task_id']
         timeout = payload.get('timeout', IPC_TIMEOUT)
+        if payload.get('api_id') == 'blender.asset.save_scene':
+            self.pristine = False
+            return exchange_scene_save(self, payload, timeout)
+        if self.exit_report:
+            return self._check_process(task_id)
+        if payload.get('api_id') not in ('__READY__', '__RELOAD__') and not payload.get('release_probe'):
+            self.pristine = False
         try:
             return self.ipc.exchange(payload, timeout=timeout,
                                      check_process=lambda: self._check_process(task_id))
         except TimeoutError:
             self._kill_process_tree()
+            if self.process:
+                self.process.wait(timeout=10)
+                self.shutdown(reason=f'IPC timeout: {task_id}')
             raise TimeoutError(f'Task {task_id} IPC timeout after {timeout}s') from None
 
     def _check_process(self, task_id: str, *, batch: bool = False) -> dict | None:
         if self.process and self.process.poll() is not None:
+            self.shutdown(reason=f'unexpected exit during {task_id}')
             message = f'Blender 进程已退出 (exit code: {self.process.returncode})'
             if batch:
                 raise RuntimeError(message)
@@ -102,6 +104,9 @@ class BlenderWorker:
                     'error': 'batch 至少需要一个 API 调用', 'results': [], 'completed': 0, 'requested': 0,
                     'atomic': bool(atomic), 'rolled_back': False}
         task_id = payloads[0].get('task_id', f'batch-{uuid.uuid4().hex[:8]}')
+        if self.exit_report:
+            self._check_process(task_id, batch=True)
+        self.pristine = False
         command = {'api_id': '__BATCH__', 'task_id': task_id,
                    'batch': payloads, 'atomic': bool(atomic)}
         timeout = payloads[0].get('timeout', IPC_TIMEOUT)
@@ -110,6 +115,9 @@ class BlenderWorker:
                                        check_process=lambda: self._check_process(task_id, batch=True))
         except TimeoutError:
             self._kill_process_tree()
+            if self.process:
+                self.process.wait(timeout=10)
+                self.shutdown(reason=f'IPC timeout: {task_id}')
             raise TimeoutError(f'Batch task {task_id} IPC timeout after {timeout}s') from None
         detail = result['detail']
         detail = json.loads(detail) if isinstance(detail, str) else detail
@@ -122,29 +130,3 @@ class BlenderWorker:
         except psutil.NoSuchProcess:
             pass
         return 0.0
-
-    def shutdown(self):
-        """优雅退出：发送 __DIE__ → 等待退出 → 清理 IPC"""
-        if self.process and self.process.poll() is None:
-            try:
-                self.ipc.send({'api_id': '__DIE__'})
-                self.process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self._kill_process_tree()
-            except Exception:
-                self._kill_process_tree()
-        if hasattr(self, '_stderr_log') and self._stderr_log:
-            self._stderr_log.close()
-        self._cleanup_ipc_dirs()
-
-    def _kill_process_tree(self):
-        try:
-            parent = psutil.Process(self.process.pid)
-            for child in parent.children(recursive=True):
-                child.kill()
-            parent.kill()
-        except psutil.NoSuchProcess:
-            pass
-
-    def _cleanup_ipc_dirs(self):
-        self.ipc.close()

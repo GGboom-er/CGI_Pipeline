@@ -9,7 +9,6 @@ from typing import Any, Callable
 from cgi_pipeline.contracts import ApiContext, make_api_receipt
 
 
-_HARD_MAX_COMPONENTS = 2000
 _HARD_MAX_MEASUREMENTS = 200
 _COMPONENT_FLAGS = {
     "vertex": {"toVertex": True},
@@ -57,12 +56,14 @@ def _receipt(
         )
 
 
-def _bounded_limit(params: dict[str, Any], default: int, hard_max: int) -> int:
+def _bounded_limit(params: dict[str, Any], default: int, hard_max: int | None) -> int:
     maximum = params.get("max_items", default)
     if isinstance(maximum, bool) or not isinstance(maximum, int):
         raise ValueError("max_items must be an integer")
-    if maximum < 1 or maximum > hard_max:
+    if hard_max is not None and (maximum < 1 or maximum > hard_max):
         raise ValueError(f"max_items must be between 1 and {hard_max}")
+    if maximum < 1:
+        raise ValueError("max_items must be a positive integer")
     return maximum
 
 
@@ -109,7 +110,7 @@ def select_components(params: dict[str, Any], context: ApiContext) -> dict[str, 
     cmds = _cmds(context)
 
     def run() -> dict[str, Any]:
-        maximum = _bounded_limit(params, 500, _HARD_MAX_COMPONENTS)
+        maximum = _bounded_limit(params, 500, None)
         action = str(params.get("action") or "convert_select")
         before = list(cmds.ls(selection=True, long=True, flatten=True) or [])
         if action == "clear":
@@ -141,7 +142,12 @@ def select_components(params: dict[str, Any], context: ApiContext) -> dict[str, 
         flattened = _flatten(cmds, converted)
         if not flattened:
             raise ValueError("Component conversion returned no results")
-        bounded = flattened[:maximum]
+        if len(flattened) > maximum:
+            raise ValueError(
+                f"Converted components exceed max_items ({len(flattened)} > {maximum}); "
+                "selection was not changed"
+            )
+        bounded = flattened
         mode = str(params.get("selection_mode") or "replace")
         if mode not in {"replace", "add", "remove"}:
             raise ValueError(f"Unsupported selection_mode: {mode}")

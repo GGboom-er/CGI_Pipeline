@@ -70,6 +70,9 @@ def _create_rig_control(cmds, params: dict[str, Any]) -> dict[str, Any]:
     if shape not in _SHAPES:
         raise ValueError("shape must be circle, square, diamond, cross, or cube")
     size = finite(params.get("size", 1.0), "size", minimum=0.001)
+    normal = vector(params.get("normal", [0, 1, 0]), "normal")
+    if sum(v * v for v in normal) < 1e-12:
+        raise ValueError("normal must be nonzero")
     target = long_path(cmds, params["target"]) if params.get("target") else ""
     parent = long_path(cmds, params["parent"]) if params.get("parent") else ""
     match_target = params.get("match_target", True)
@@ -92,7 +95,7 @@ def _create_rig_control(cmds, params: dict[str, Any]) -> dict[str, Any]:
     def create():
         if shape == "circle":
             result = cmds.circle(
-                name=name, normal=(0.0, 1.0, 0.0), radius=size, constructionHistory=False
+                name=name, normal=normal, radius=size, constructionHistory=False
             )
             control = str(result[0] if isinstance(result, (list, tuple)) else result)
         else:
@@ -107,8 +110,6 @@ def _create_rig_control(cmds, params: dict[str, Any]) -> dict[str, Any]:
             for curve_shape in shapes:
                 cmds.setAttr(f"{curve_shape}.overrideEnabled", True)
                 cmds.setAttr(f"{curve_shape}.overrideColor", color)
-        for attr in lock_attrs:
-            cmds.setAttr(f"{control}.{attr}", lock=True, keyable=False, channelBox=False)
         matrix = _matrix(cmds, control)
         top = control
         groups = []
@@ -123,6 +124,9 @@ def _create_rig_control(cmds, params: dict[str, Any]) -> dict[str, Any]:
             if not result:
                 raise RuntimeError("Parenting control hierarchy returned no result")
             top = long_path(cmds, result[0])
+        control = _resolve_created(cmds, name)
+        for attr in lock_attrs:
+            cmds.setAttr(f"{control}.{attr}", lock=True, keyable=False, channelBox=False)
         return {"control_name": name, "group_names": group_names, "top": top,
                 "shape_count": len(shapes)}
 

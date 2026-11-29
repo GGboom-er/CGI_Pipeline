@@ -1,5 +1,5 @@
 api_id: maya.asset.proxy_rig
-version: 1.11.0
+version: 1.11.2
 name: Rig Master生成Proxy Rig
 executor: maya
 capability: rigging.proxy
@@ -11,7 +11,7 @@ effects:
   scene_read: Resolve configured absolute rig cache roots through the shared asset_info_collector; inventory cache outputs and only lightly audit outside-cache dependency candidates/protected helpers.
   scene_write: Prepare can explicitly remove local FitSkeleton construction subtrees and unused meshes, simplify authorized zero-contribution nodes, and batch-edit texture directories or visibility drivers. Apply performs plan-driven reduction, native skin and expression restoration, source retention and verified replacement. Finalize removes disposable originals and optionally applies controller tags/GPU settings before save. Apply does not delete joints/controllers. Generated outputs disable inherited smooth preview; sources retain display settings.
   file_read: Reads an optional managed JSON plan and records supplied Master provenance.
-  file_write: Every mode writes the full inventory artifact. Apply saves an independently versioned Proxy scene via save_scene and writes its build report.
+  file_write: Inspect, preview and apply write the inventory. Apply and finalize also save an independently versioned scene and a report. Prepare and finalize_preview do not write files.
   host_state_write: Apply changes the sandbox scene filename after successful construction; selection is restored inside the construction transaction. No host restart, scene open or camera/display setup.
 execution_modes: [local, background, foreground]
 surfaces: [maya, service]
@@ -45,7 +45,7 @@ preconditions:
 - Optimization targets come exclusively from configured stages.rig.geom_roots through the shared Maya cache/output resolver. Absolute candidate ambiguity is refused, not replaced by a global leaf-name search. Cache-external meshes are only dependency-audited and never reduced or merged.
 - Explicit discard requires an indexed leaf-output UUID, reason and evidence, with fresh checks for outgoing/message consumers, transform attachments, shared/non-skin deformation and script-name dependencies. Incoming local/ancestor display switching alone does not make a dispensable external proxy a rig consumer. All child shapes including Orig are checked before deletion. Redundancy is not inferred from visibility or location.
 - Optional cleanup_unused_materials calls Autodesk MLdeleteUnused only after geometry passes. Utility/math/imagePlane nodes, assigned shading groups and rig/script-connected rendering nodes plus their native-history rendering networks are protected; temporary node locks are restored. Every edge touching the protected rendering nodes is guarded, including an endpoint previously classified as a cleanup candidate. Protected UUID or critical-connection loss rolls back the entire build. This phase cleans isolated unused materials/textures, not arbitrary utility nodes.
-- Ordinary reduce/combine sources require one unreferenced non-instanced skin-only output without child transforms or active downstream/name consumers. Explicit regional sources retain their original dependencies and support one native skin plus one local pre-skin blendShape, original-vertex static delta remapping and intact indexed live-head targets. Unsupported deformation spaces or correspondence are refused.
+- Source skin cleanup supports native LBS or undriven all-zero DQ blend weights, with the original skin mode preserved. Ordinary reduce/combine sources require one unreferenced non-instanced skin-only output without child transforms or active downstream/name consumers. Explicit regional sources retain their original dependencies and support one native skin plus one local pre-skin blendShape, original-vertex static delta remapping and intact indexed live-head targets. Unsupported deformation spaces or correspondence are refused.
 - Combine requires matching parent, local/ancestor/shape display switching, whole-object user sets/layers and skin method. The original visibility inputs and common ancestor switching are retained; topology-dependent component sets require protection.
 - Native viewport isolation objectSets are excluded from business membership/fingerprints by exact getPanel/isolateSelect ownership queries, cached once per inventory. Similar-looking business set names are not excluded.
 - Maya undo must be enabled. Geometry core and DAIR-inspired mature solver dependencies must pass preflight before any scene write. ng_proportional remains a separately callable weight API, outside this transaction.
@@ -97,8 +97,8 @@ recovery:
 - A scoped PARTIAL is a saved bounded experiment, never a whole-character Proxy acceptance.
 help:
   summary: Inspect category representatives, validate an explicit AI scene plan, then construct and save a deterministic sandbox Proxy Rig using reusable geometry and weight cores.
-  usage: "execute_api(maya.asset.proxy_rig, execution_mode=foreground, params={mode: inspect, character: pengMoWang}); observe representatives; apply with a managed plan and independent output_path. Preview is optional for a separate plan review; apply always retains its own preflight."
-  scenario: "For an autonomous character request, load src/cgi_pipeline/capabilities/maya/asset/proxy_rig/README.md as the Agent work-method owner. Use current-source reasoning and the fixed review/report contract; structural success is not visual acceptance. Foreground uses existing execute_api transport; the generic pipeline workflow runtime does not advertise foreground support."
+  usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
+  scenario: "For an autonomous character request, load src/cgi_pipeline/capabilities/maya/asset/proxy_rig/README.md as the Agent work-method owner. Use current-source reasoning and the fixed review/report contract; structural success is not visual acceptance. Foreground uses the mode-specific tool returned by api_help, bound to an exact session; the generic pipeline workflow runtime does not advertise foreground support."
   safety: Sources remain until all generated results pass; active or unknown rig dependencies are protected. Structural checks permit intended reduction loss and do not claim animation/performance acceptance.
 implementation: {status: implemented}
 verification:

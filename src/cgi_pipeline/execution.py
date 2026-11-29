@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import time
 import traceback
+import uuid
 from typing import Any, Mapping
 
 from .catalog import load_handler, snapshot as get_catalog_snapshot
@@ -45,6 +47,11 @@ def execute_api(api_id: str, params: Mapping[str, Any] | None = None,
             raise ApiContractError(f"{api_id} does not support host surface={host}")
         if execution_mode == "foreground" and not raw_context.get("foreground_port"):
             raise ApiContractError("foreground API execution requires foreground_port")
+        target = raw_context.get('session_ref')
+        if target and (spec['executor'] != 'ue' or api_id not in ('ue.editor.action.invoke', 'ue.editor.python.execute')):
+            if target.get('host') != spec['executor'] or target.get('pid') != os.getpid():
+                return make_api_receipt(api_id, spec['version'], 'BLOCKED', started_at,
+                                        error_code='SESSION_UNAVAILABLE', error='Receiving DCC identity changed')
         values = validate_params(spec, params)
         raw_context["_api_mode"] = resolve_mode(spec, values)
         raw_context.setdefault("_api_id", api_id)
@@ -81,16 +88,47 @@ def execute_batch(calls: list[Mapping[str, Any]], *,
     selected_snapshot = get_catalog_snapshot() if catalog_snapshot is None else catalog_snapshot
     expected = ctx.get('expected_catalog_version')
     stale = expected is not None and expected != selected_snapshot[1]
+    if ctx.get('session_ref') and ctx['session_ref'].get('pid') != os.getpid():
+        return {'status': 'BLOCKED', 'error_code': 'SESSION_UNAVAILABLE',
+                'error': 'Receiving DCC identity changed', 'results': []}
     cmds = ctx.get('cmds_module')
     undo_open = False
     rolled_back = False
+    owned_chunk = 'cgi_execute_batch_' + uuid.uuid4().hex
+    needs_undo = False
     if atomic and cmds is not None and not stale:
+        for call in values:
+            if not isinstance(call, Mapping):
+                break
+            spec = selected_snapshot[0].get(str(call.get('api_id', '')))
+            if spec is None:
+                break
+            try:
+                parameters = validate_params(spec, call.get('params') or call.get('api_params') or {})
+                mode = resolve_mode(spec, parameters)
+            except ApiContractError:
+                break
+            if mode == 'apply' and set(spec['effects']) & {
+                    'scene_write', 'host_state_write', 'code_execute', 'unknown'}:
+                needs_undo = True
+                break
+    if needs_undo:
         try:
-            cmds.undoInfo(openChunk=True, chunkName='cgi_execute_batch')
+            if cmds.undoInfo(query=True, state=True) is False:
+                raise RuntimeError('Native undo must be enabled for an atomic Maya batch')
+            cmds.undoInfo(openChunk=True, chunkName=owned_chunk)
             undo_open = True
-        except Exception:
-            undo_open = False
+        except Exception as exc:
+            first_id = str(values[0].get('api_id', '')) if isinstance(values[0], Mapping) else ''
+            spec = selected_snapshot[0].get(first_id, {})
+            failure = make_api_receipt(first_id, spec.get('version', ''), 'ERROR', started_at,
+                                       error_code='BATCH_UNDO_UNAVAILABLE', error=str(exc),
+                                       recovery_hint='Enable native undo before retrying; no handler was executed.')
+            return {'status': 'ERROR', 'results': [failure], 'completed': 1,
+                    'requested': len(values), 'atomic': True, 'rolled_back': False,
+                    'elapsed_sec': round(time.perf_counter() - started_at, 6)}
     results: list[dict[str, Any]] = []
+    interrupted = False
     try:
         for call in values:
             if not isinstance(call, Mapping) or not call.get('api_id'):
@@ -104,15 +142,29 @@ def execute_batch(calls: list[Mapping[str, Any]], *,
                                      call.get('api_params') or {}, call_context,
                                      catalog_snapshot=selected_snapshot)
             results.append(result)
+            if (not atomic and ctx.get('retire_failed_native_test')
+                    and result.get('api_id') == 'maya.asset.exec_code' and result.get('status') == 'ERROR'):
+                for remaining in values[len(results):]:
+                    results.append(make_api_receipt(
+                        str(remaining.get('api_id', '')) if isinstance(remaining, Mapping) else '',
+                        '', 'BLOCKED', started_at,
+                        error_code='HOST_RETIRED', error='Not dispatched after a failed native Maya call.'))
+                break
             if atomic and result.get('status') != 'SUCCESS':
                 break
+    except BaseException:
+        interrupted = True
+        raise
     finally:
         if undo_open:
             try:
                 cmds.undoInfo(closeChunk=True)
-                if any(r.get('status') != 'SUCCESS' for r in results):
-                    cmds.undo()
-                    rolled_back = True
+                if interrupted or any(r.get('status') != 'SUCCESS' for r in results):
+                    empty = cmds.undoInfo(query=True, undoQueueEmpty=True)
+                    top = cmds.undoInfo(query=True, undoName=True)
+                    if empty is not True and (top == owned_chunk or top is None):
+                        cmds.undo()
+                        rolled_back = True
             except Exception:
                 rolled_back = False
     status = 'SUCCESS' if all(r.get('status') == 'SUCCESS' for r in results) and len(results) == len(values) else 'ERROR'

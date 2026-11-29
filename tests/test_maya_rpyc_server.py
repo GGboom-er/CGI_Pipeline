@@ -98,6 +98,15 @@ def test_existing_server_refreshes_only_dedicated_logger(monkeypatch):
     assert (root.level, list(root.handlers)) == root_state
 
 
+def test_bootstrap_listener_is_loopback_only(monkeypatch):
+    monkeypatch.setattr(bridge.sys, '_cgi_rpyc_servers', {}, raising=False)
+    server = bridge._start_rpyc_server(0)
+    try:
+        assert server.listener.getsockname()[0] == '127.0.0.1'
+    finally:
+        server.close()
+
+
 def test_real_local_connections_are_quiet_but_warnings_survive(caplog):
     caplog.set_level(logging.INFO)
     ready, completed = threading.Event(), threading.Event()
@@ -142,3 +151,12 @@ def test_real_local_connections_are_quiet_but_warnings_survive(caplog):
         server.close()
         thread.join(5)
         assert not thread.is_alive()
+
+
+def test_new_classic_bridge_listens_only_on_loopback(monkeypatch):
+    monkeypatch.setattr(bridge.sys, '_cgi_rpyc_servers', {}, raising=False)
+    server = bridge._start_rpyc_server(0)
+    try:
+        assert server.listener.getsockname()[0] == '127.0.0.1'
+    finally:
+        server.close()
