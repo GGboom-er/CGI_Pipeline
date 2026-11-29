@@ -85,7 +85,7 @@ def render_catalog(apis: list[dict[str, Any]], today: str) -> str:
             "status: active",
             f"updated: {today}",
             "purpose: CGI Pipeline 项目 API 能力目录；由 API manifest 生成。",
-            "source: Y:/GGbommer/scripts/Notes/Tools/_managed/cgi_pipeline/src/cgi_pipeline/capabilities/**/capability.yaml",
+            f"source: {ROOT.as_posix()}/src/cgi_pipeline/capabilities/**/capability.yaml",
             "---",
             "",
             "# CGI Pipeline 能力目录",

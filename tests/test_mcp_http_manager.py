@@ -26,13 +26,9 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _manager_python() -> Path:
-    candidates = [
-        json.loads((PROJECT_ROOT / ".mcp.json").read_text("utf-8"))["mcpServers"]["cgi_pipeline"]["command"],
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            return Path(candidate).resolve()
-    raise RuntimeError("No Python executable available for the HTTP manager test")
+    registration = json.loads((PROJECT_ROOT / ".mcp.json").read_text("utf-8"))
+    command = registration["mcpServers"]["cgi_pipeline"].get("command") or sys.executable
+    return Path(command).resolve(strict=True)
 
 
 class McpHttpManagerTests(unittest.TestCase):
