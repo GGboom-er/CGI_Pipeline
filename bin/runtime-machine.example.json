@@ -1,0 +1,13 @@
+{
+  "python": null,
+  "powershell": null,
+  "mayapy": null,
+  "blender": null,
+  "ue_editor": null,
+  "redis_server": null,
+  "redis_config": null,
+  "redis_url": "redis://127.0.0.1:6379/0",
+  "redis_result_url": "redis://127.0.0.1:6379/1",
+  "port": 8000,
+  "default_project": "ysj"
+}

@@ -13,16 +13,23 @@ import uuid
 STATIC_DIRS=('src','config','workflows','integrations','bin','packages','tools','deploy','.agents')
 STATIC_FILES=('.mcp.json','.env','pyproject.toml','README.md','DEPLOYMENT.md','environment.yml')
 
-def files(root):
+def files(root, *, omit_local_env=False):
     result={}
     for directory in STATIC_DIRS:
         path=root/directory
         if path.is_dir():
             for p in path.rglob('*'):
+                if (omit_local_env and p.name.lower().startswith('.env') and not p.name.lower().endswith('.example')):
+                    continue
                 if p.is_file() and not any(x in p.parts for x in ('__pycache__','.git','.pytest_cache')) and p.suffix not in ('.pyc','.pyo'):
+                    if omit_local_env and p.resolve() != p:
+                        raise ValueError(f'Portable source cannot redirect outside its declared location: {p}')
                     result[p.relative_to(root).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
     for name in STATIC_FILES:
-        if (root/name).is_file():result[name]=hashlib.sha256((root/name).read_bytes()).hexdigest()
+        if (root/name).is_file() and (not omit_local_env or name != '.env'):
+            if omit_local_env and (root/name).resolve() != root/name:
+                raise ValueError(f'Portable source cannot redirect outside its declared location: {name}')
+            result[name]=hashlib.sha256((root/name).read_bytes()).hexdigest()
     return result
 
 def _dependency_directory(value):
@@ -34,10 +41,19 @@ def _dependency_directory(value):
     return directory
 
 
-def publish(source, release_parent, *, base=None, include=(), data_root=None, dependency_root=None, preview=False):
+def release_version(inventory, data_root, dependency_root):
+    identity = ({'files': inventory, 'data_root': str(data_root), 'dependency_root': str(dependency_root)}
+                if dependency_root is not None else inventory)
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()).hexdigest()[:20]
+
+
+def publish(source, release_parent, *, base=None, include=(), data_root=None, dependency_root=None, preview=False,
+            omit_local_env=False):
     source=Path(source).resolve();release_parent=Path(release_parent).resolve()
     if not source.is_dir() or not (source/'src/cgi_pipeline').is_dir():raise ValueError('Invalid source deployment')
     base = Path(base).resolve() if base else None
+    if base is not None and omit_local_env:
+        raise ValueError('Build a full portable release to omit local environment files')
     base_manifest = json.loads((base / 'release_manifest.json').read_text(encoding='utf8')) if base else {}
     dependency_root = _dependency_directory(dependency_root if dependency_root is not None
                                             else base_manifest.get('dependency_root'))
@@ -49,7 +65,7 @@ def publish(source, release_parent, *, base=None, include=(), data_root=None, de
 
     def inventory():
         if base is None:
-            return files(source)
+            return files(source, omit_local_env=omit_local_env)
         previous=files(base)
         manifest = json.loads((base / 'release_manifest.json').read_text(encoding='utf8'))
         if (manifest != base_manifest or base.parent != release_parent or base.name != manifest['version']
@@ -61,8 +77,7 @@ def publish(source, release_parent, *, base=None, include=(), data_root=None, de
         return {**previous, **{name:selected[name] for name in include}}
     before=inventory()
     dependencies = {'dependency_root': str(dependency_root)} if dependency_root is not None else {}
-    identity = {'files': before, 'data_root': str(data_root), **dependencies} if dependencies else before
-    version=hashlib.sha256(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()).hexdigest()[:20]
+    version = release_version(before, data_root, dependency_root)
     target=release_parent/version
     receipt = {'release': str(target), 'version': version, 'file_count': len(before),
                'data_root': str(data_root), **dependencies}
