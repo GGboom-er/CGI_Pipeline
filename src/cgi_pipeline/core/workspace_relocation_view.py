@@ -29,6 +29,10 @@ def scene_binding(run_dir, dcc):
     run_dir = Path(run_dir)
     state = workspace._read(run_dir / '.info' / 'run_state.json')
     binding = dict(state.get('scene_hosts', {}).get(dcc) or {})
+    if binding.get('source_path'):
+        mapped = workspace._current_storage_path(binding['source_path'])
+        if mapped != Path(binding['source_path']):
+            binding['source_path'] = str(mapped)
     if binding.get('source_path') and state.get('relocation'):
         binding['source_path'] = report_projection(run_dir, state)(binding['source_path'])
     return binding

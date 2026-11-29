@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from cgi_pipeline.core.bootstrap import cfg as _cfg
-from cgi_pipeline.core import workspace_storage
+from cgi_pipeline.core import workspace_storage, storage_routes
 from cgi_pipeline.core.redis_runtime import broker_client
 from cgi_pipeline.core.workspace_storage import validate_namespace
 
@@ -40,6 +40,14 @@ def _find_existing_run_dir(wf_id: str, project: str = None,
     """Redis 不可用时，通过 .info/run_state.json 找回同一 task 的沙盒。"""
     if not wf_id or not project:
         return None
+    registered = storage_routes.workspace_path(PROJECT_ROOT, wf_id, project)
+    if registered is not None:
+        from cgi_pipeline.core.workspace import _validate_run_identity
+        return _validate_run_identity(registered, wf_id, project, business_task_id)[0]
+    task = storage_routes.task_path(PROJECT_ROOT, business_task_id or wf_id)
+    if task is not None and (task / '.info/run_state.json').is_file():
+        from cgi_pipeline.core.workspace import _validate_run_identity
+        return _validate_run_identity(task, wf_id, project, business_task_id)[0]
     if project == workspace_storage.RIG_UPDATE_NAMESPACE:
         from cgi_pipeline.core.workspace import WorkspaceError, _validate_id, _validate_run_identity
         _validate_id(wf_id)
@@ -51,7 +59,7 @@ def _find_existing_run_dir(wf_id: str, project: str = None,
         if not (candidate / '.info' / 'run_state.json').is_file():
             return None
         return _validate_run_identity(candidate, wf_id, project, business_task_id)[0]
-    project_dir = PROJECT_ROOT / 'projects' / validate_namespace(project)
+    project_dir = storage_routes.project_root(PROJECT_ROOT, validate_namespace(project))
     if not project_dir.exists():
         return None
     from cgi_pipeline.core.workspace import WorkspaceError, _read, _validate_run_identity
@@ -135,13 +143,20 @@ def _create_run_dir_locked(wf_id: str, project: str = None, asset_name: str = No
     # cache/identity failures must not disappear into the Redis availability path.
     cached_dir = _cached_run_dir(wf_id)
     if cached_dir:
-        return _validate_run_identity(cached_dir, wf_id, project, business_task_id or '')[0]
+        return _validate_run_identity(storage_routes.relocated_path(PROJECT_ROOT, cached_dir),
+                                      wf_id, project, business_task_id or '')[0]
 
     existing = _find_existing_run_dir(wf_id, project, business_task_id or '')
     if existing:
         return existing
 
-    if project == workspace_storage.RIG_UPDATE_NAMESPACE:
+    registered = storage_routes.workspace_path(PROJECT_ROOT, wf_id, project)
+    task = storage_routes.task_path(PROJECT_ROOT, business_task_id or wf_id)
+    if registered is not None or task is not None:
+        run_dir = registered if registered is not None else task
+        if run_dir.exists():
+            return _validate_run_identity(run_dir, wf_id, project, business_task_id or '')[0]
+    elif project == workspace_storage.RIG_UPDATE_NAMESPACE:
         if directory_name != wf_id or business_task_id != wf_id:
             raise WorkspaceError('WORKSPACE_BINDING_MISMATCH', 'YSJ rig update requires a stable business task.')
         if asset_type not in workspace_storage.RIG_UPDATE_CATEGORIES:
@@ -157,7 +172,7 @@ def _create_run_dir_locked(wf_id: str, project: str = None, asset_name: str = No
     elif directory_name:
         safe_project = validate_namespace(project or 'default')
         safe_directory = _safe_segment(directory_name)
-        run_dir = PROJECT_ROOT / 'projects' / safe_project / safe_directory
+        run_dir = storage_routes.project_root(PROJECT_ROOT, safe_project) / safe_directory
         if run_dir.exists():
             return _validate_run_identity(run_dir, wf_id, project, business_task_id or '')[0]
     elif project and asset_name:
@@ -165,7 +180,7 @@ def _create_run_dir_locked(wf_id: str, project: str = None, asset_name: str = No
         date_str = dt.strftime('%Y%m%d_%H%M%S')
         safe_project = validate_namespace(project or 'default')
         safe_asset = _safe_segment(asset_name, 'untitled')
-        base = PROJECT_ROOT / 'projects' / safe_project / f'{date_str}_{safe_asset}'
+        base = storage_routes.project_root(PROJECT_ROOT, safe_project) / f'{date_str}_{safe_asset}'
         run_dir = base
         suffix = 1
         while run_dir.exists():
@@ -205,8 +220,14 @@ def get_run_dir(wf_id: str) -> Path:
     """获取沙盒目录。优先从 Redis 读取。"""
     from cgi_pipeline.core.workspace import _validate_id, _validate_run_identity
     _validate_id(wf_id)
+    registered = storage_routes.workspace_path(PROJECT_ROOT, wf_id, None)
+    if registered is None:
+        registered = storage_routes.task_path(PROJECT_ROOT, wf_id)
+    if registered is not None:
+        return _validate_run_identity(registered, wf_id, None)[0]
     cached_dir = _cached_run_dir(wf_id)
     if cached_dir:
+        cached_dir = str(storage_routes.relocated_path(PROJECT_ROOT, cached_dir))
         from cgi_pipeline.core.workspace_relocation import relocation_for_root
         relocation = relocation_for_root(cached_dir)
         if relocation:

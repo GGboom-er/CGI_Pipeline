@@ -75,7 +75,7 @@ def _get_audit_path(task_id: str) -> Path:
     """返回审计日志路径。统一存放在全局 audit 目录下供 MCP 和 Dashboard 查询。"""
     audit_dir = PROJECT_ROOT / 'audit'
     audit_dir.mkdir(parents=True, exist_ok=True)
-    return find_audit_file(task_id, audit_dir) or audit_dir / f'{task_id}.json'
+    return find_audit_file(task_id, audit_dir, include_archives=False) or audit_dir / f'{task_id}.json'
 
 
 class _CancellationRequested(Exception):

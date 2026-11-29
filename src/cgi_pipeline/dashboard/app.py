@@ -584,7 +584,7 @@ async def poll_task(task_id: str, request: Request):
 @app.post('/api/tasks/{task_id}/cancel')
 async def cancel_task(task_id: str):
     """Request cancellation; never claim that a running DCC has stopped."""
-    audit_file = _find_audit_file(task_id, AUDIT_DIR)
+    audit_file = _find_audit_file(task_id, AUDIT_DIR, include_archives=False)
     if audit_file is None:
         return {'cancelled': False, 'requested': False, 'task_id': task_id,
                 'error': 'Task not found'}

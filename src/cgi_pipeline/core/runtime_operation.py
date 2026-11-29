@@ -158,7 +158,9 @@ def _validate_cached_identity(payload, result):
     for field in ('run_dir', 'operation_dir', 'report_path', 'workspace_report_path'):
         if field in payload:
             try:
-                matches = field in result and Path(result[field]).resolve() == Path(payload[field]).resolve()
+                matches = field in result and (
+                    workspace._current_storage_path(result[field]).resolve()
+                    == workspace._current_storage_path(payload[field]).resolve())
             except (TypeError, ValueError, OSError):
                 matches = False
             if not matches:

@@ -90,3 +90,35 @@ def test_different_data_root_and_unpinned_separate_root_do_not_publish(tmp_path)
         pub.publish(root, releases, base=base, include=['src/cgi_pipeline/example.py'],
                     data_root=other_data, preview=True)
     assert list(releases.iterdir()) == [base]
+
+
+def test_full_release_verifies_the_explicit_split_layout_and_keeps_legacy_compatible(tmp_path):
+    root = source(tmp_path)
+    releases = tmp_path / 'releases'
+    business, dependencies = tmp_path / 'business', tmp_path / 'dependencies'
+    business.mkdir()
+    dependencies.mkdir()
+    original = business / 'keep.txt'
+    original.write_text('business data')
+    legacy = pub.publish(root, releases)
+    assert 'dependency_root' not in legacy
+
+    options = {'data_root': business, 'dependency_root': dependencies}
+    preview = pub.publish(root, releases, **options, preview=True)
+    assert preview['status'] == 'PREVIEW' and preview['version'] != legacy['version']
+    assert not Path(preview['release']).exists()
+    published = pub.publish(root, releases, **options)
+    assert published['version'] == preview['version']
+    manifest_path = Path(published['release']) / 'release_manifest.json'
+    manifest = json.loads(manifest_path.read_text(encoding='utf8'))
+    assert manifest['data_root'] == str(business)
+    assert manifest['dependency_root'] == str(dependencies)
+    assert original.read_text() == 'business data'
+    assert pub.publish(root, releases, **options)['status'] == 'EXISTS'
+
+    with pytest.raises(ValueError, match='existing absolute directory'):
+        pub.publish(root, releases, data_root=business, dependency_root='relative', preview=True)
+    overlay = pub.publish(root, releases, base=published['release'], include=['src/cgi_pipeline/example.py'],
+                          data_root=business, preview=True)
+    assert overlay['dependency_root'] == str(dependencies)
+    assert overlay['version'] == published['version']

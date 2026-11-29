@@ -32,7 +32,7 @@ def _audit_path(task_id):
     from cgi_pipeline.core.bootstrap import cfg
     from cgi_pipeline.core.task_audit import find_audit_file
     root = Path(cfg.PROJECT_ROOT) / 'audit'
-    return find_audit_file(task_id, root) or root / f'{task_id}.json'
+    return find_audit_file(task_id, root, include_archives=False) or root / f'{task_id}.json'
 
 
 def _settle_abandoned(lease, audit_path):

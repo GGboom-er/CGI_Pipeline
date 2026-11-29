@@ -23,6 +23,10 @@ Maya绑定的实际能力调用、原生数组协议与验证方式见 [Maya绑�
 
 ## CGI 旧宿主的退出凭证
 
+CGI 源码与运行数据可以分别保存。宿主通过 `CGI_DATA_ROOT` 指定运行目录，其中的本机 `storage_map.json` 将历史工作区、Brain 任务和项目工作流绑定到当前目录。映射由宿主管理，API 调用沿原工作区编号查回。历史审计和原回执保留原文，查询结果的 `effective_artifacts`、`effective_saved_results` 和 `original_paths` 提供迁移后的文件位置与来源。
+
+在 Brain 的标准工具位置检出时，已准备好的 `system/runtime/cgi` 是默认运行目录。开发和研究任务使用其任务目录内的 `work/cgi`，固定项目工作流使用 Brain 项目目录，未绑定任务的临时工作区沿本机缓存配置保存。显式设置的运行目录继续优先。
+
 只核对退出凭证时，用 `inspect_runtime` 定位运行区，并按原宿主编号只读 `host_exits/<worker_id>.json`。凭证缺失，或宿主编号、运行代次、原进程编号对不上时，保留活动记录。凭证和活动记录吻合后，确认原进程编号已被复用并取得单条归档授权，再按已有维护流程处理活动记录。
 
 ## 代理绑定 Proxy Rig

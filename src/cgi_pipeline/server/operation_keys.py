@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 
+from cgi_pipeline.core import storage_routes
 from cgi_pipeline.core.task_status import business_status, is_terminal
 from cgi_pipeline.paths import REPOSITORY_ROOT
 from cgi_pipeline.server.http_lifecycle import lifecycle
@@ -159,9 +160,11 @@ async def _recover_row(key, row, read_result):
     _, task_id, saved = row
     if saved:
         try:
-            return _view(key, task_id, json.loads(saved))
+            receipt = _view(key, task_id, json.loads(saved))
         except json.JSONDecodeError:
             pass
+        else:
+            return await lifecycle.run_sync(storage_routes.project_result, REPOSITORY_ROOT, receipt)
     return _view(key, task_id, await read_result(task_id))
 
 

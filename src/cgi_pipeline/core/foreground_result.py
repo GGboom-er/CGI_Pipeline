@@ -24,7 +24,7 @@ def record_save_receipt(audit_dir, task_id, api_id, receipt):
     """Write to the pre-existing, exact admission audit before replying to the bridge."""
     if api_id not in SAVE_APIS or not isinstance(task_id, str) or not task_id:
         return
-    path = find_audit_file(task_id, audit_dir)
+    path = find_audit_file(task_id, audit_dir, include_archives=False)
     if path is None:
         return  # SDK-only or unmanaged callers do not have an admitted MCP task.
     root = Path(audit_dir).resolve(strict=True)

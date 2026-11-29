@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from cgi_pipeline.catalog import capability_help, catalog_version, list_capabilities, page_capabilities
 from cgi_pipeline.contracts import validate_params
-from cgi_pipeline.paths import REPOSITORY_ROOT
+from cgi_pipeline.paths import DEPLOYMENT_ROOT
 from cgi_pipeline.server.models import ExecuteApiInput
 from cgi_pipeline.server.tools_scoped import register_scoped_tools
 from cgi_pipeline.server.tools_readonly import register_readonly_tools
@@ -76,7 +76,7 @@ def test_instructions_explain_sandbox_exceptions():
     # Details moved out of the client's instruction budget stay findable at their owners.
     assert "Sandbox creation rules and status codes: README 快速使用" in instructions
     assert "save_scene api_help" in instructions
-    readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (DEPLOYMENT_ROOT / "README.md").read_text(encoding="utf-8")
     assert "UE 现有编辑器调用、只读 Pipeline API" in readme
     for api_id in ("maya.asset.save_scene", "blender.asset.save_scene"):
         assert "version_lock" in json.dumps(capability_help(api_id), ensure_ascii=False)

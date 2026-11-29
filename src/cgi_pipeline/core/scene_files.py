@@ -26,9 +26,17 @@ def is_managed_path(filepath: str | Path, repository_root: str | Path) -> bool:
         path, root = supplied.resolve(), Path(repository_root).resolve()
         if path.is_relative_to(root / 'projects') or path.is_relative_to(root / 'runs'):
             return True
+        from cgi_pipeline.core import storage_routes
+        registered = storage_routes.containing_workspace(root, path)
+        if registered is not None:
+            from cgi_pipeline.core.workspace import _validate_run_identity
+            import json
+            state = json.loads((registered / '.info/run_state.json').read_text(encoding='utf-8'))
+            _validate_run_identity(registered, state['wf_id'], state['project'])
+            return True
         workspace = rig_update_workspace_at(supplied)
         return workspace is not None and has_rig_update_identity(workspace)
-    except (OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError, KeyError):
         return False
 
 

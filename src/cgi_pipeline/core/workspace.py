@@ -146,7 +146,10 @@ def _validate_workspace_location(workspace_root: str | Path, project: str) -> Pa
         candidate = candidate.resolve()
         base = run_archive.PROJECT_ROOT.resolve()
         projects, runs = base / 'projects', base / 'runs'
-        if project == workspace_storage.RIG_UPDATE_NAMESPACE:
+        from cgi_pipeline.core import storage_routes
+        if storage_routes.accepts(base, Path(workspace_root), project):
+            pass
+        elif project == workspace_storage.RIG_UPDATE_NAMESPACE:
             if workspace_storage.rig_update_workspace_at(Path(workspace_root)) != candidate:
                 raise WorkspaceError('WORKSPACE_PATH_INVALID',
                                      'YSJ rig update workspace must be under its configured asset route.')
@@ -166,19 +169,26 @@ def _validate_workspace_location(workspace_root: str | Path, project: str) -> Pa
     return candidate
 
 
+def _current_storage_path(path: str | Path) -> Path:
+    from cgi_pipeline.core import storage_routes
+    return storage_routes.relocated_path(run_archive.PROJECT_ROOT, path)
+
+
 def _validate_run_identity(workspace_root: str | Path, workspace_id: str,
                            project: str | None, business_task_id: str = '') -> tuple[Path, dict]:
     """One validation path shared by allocation, cache recovery and task recovery."""
     _validate_id(workspace_id)
     # Legacy callers omit project when retrieving an already allocated run.
     # Read its stored key, but an explicitly supplied key must always match.
-    supplied = Path(workspace_root)
+    supplied = _current_storage_path(workspace_root)
     if project is None:
         if not supplied.is_absolute():
             raise WorkspaceError('WORKSPACE_PATH_INVALID', 'Workspace root must be an absolute path.')
         base = run_archive.PROJECT_ROOT.resolve()
         candidate = supplied.resolve()
-        if (not any(candidate.is_relative_to(base / name) for name in ('projects', 'runs'))
+        from cgi_pipeline.core import storage_routes
+        if (not storage_routes.accepts(base, supplied)
+                and not any(candidate.is_relative_to(base / name) for name in ('projects', 'runs'))
                 and workspace_storage.rig_update_workspace_at(supplied) != candidate):
             raise WorkspaceError('WORKSPACE_PATH_INVALID', 'Workspace is outside the managed roots.')
         if not (candidate / '.info').resolve().is_relative_to(candidate):
@@ -260,7 +270,8 @@ def verify_workspace_identity(workspace_root: str | Path, workspace_id: str,
             raise WorkspaceError('WORKSPACE_RECEIPT_INVALID', 'Allocation receipt project does not match.')
         for key, expected_path in (('run_dir', candidate), ('operation_dir', operation_dir)):
             value = receipt.get(key)
-            if not isinstance(value, str) or not value or Path(value).resolve() != expected_path.resolve():
+            if (not isinstance(value, str) or not value
+                    or _current_storage_path(value).resolve() != expected_path.resolve()):
                 raise WorkspaceError('WORKSPACE_RECEIPT_INVALID', f'Allocation receipt {key} does not match.')
     return {'workspace_root': str(candidate), 'workspace_id': workspace_id,
             'project': project, 'business_task_id': business_task_id,
@@ -272,6 +283,10 @@ def _resolve(workspace_id: str, project: str, business_task_id: str = '') -> Pat
     if project is None:
         raise WorkspaceError('WORKSPACE_PROJECT_INVALID', 'An explicit storage namespace is required.')
     workspace_project({'workspace_project': project})
+    from cgi_pipeline.core import storage_routes
+    registered = storage_routes.workspace_path(run_archive.PROJECT_ROOT, workspace_id, project)
+    if registered is not None:
+        return _validate_run_identity(registered, workspace_id, project, business_task_id)[0]
     if project == workspace_storage.RIG_UPDATE_NAMESPACE:
         candidate = run_archive._find_existing_run_dir(workspace_id, project)
     else:

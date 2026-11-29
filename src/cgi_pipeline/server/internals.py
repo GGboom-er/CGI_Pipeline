@@ -535,10 +535,11 @@ def collect_workflow_steps(task_id: str) -> list[dict]:
     return task_results.collect_workflow_steps(task_id, AUDIT_DIR)
 
 
-def _find_audit_file(task_id: str, audit_dir=None):
+def _find_audit_file(task_id: str, audit_dir=None, *, include_archives=True):
     """定位某 task_id 的审计文件（按日期分目录优先，扁平回退）。"""
     from cgi_pipeline.core.task_audit import find_audit_file
-    return find_audit_file(task_id, audit_dir if audit_dir is not None else AUDIT_DIR)
+    return find_audit_file(task_id, audit_dir if audit_dir is not None else AUDIT_DIR,
+                           include_archives=include_archives)
 
 
 def reload_internals():

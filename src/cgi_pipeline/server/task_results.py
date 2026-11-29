@@ -6,6 +6,7 @@ from pathlib import Path
 from cgi_pipeline.contracts import ApiContractError, validate_receipt
 from cgi_pipeline.core.audit_journal import find_audit_file, read_entries, task_state
 from cgi_pipeline.core.task_status import TERMINAL_STATUSES
+from cgi_pipeline.core import run_archive, storage_routes
 
 RECEIPT_INLINE_LIMIT_BYTES = 64 * 1024
 
@@ -172,6 +173,8 @@ def read_audit(task_id: str, audit_dir: Path) -> dict:
                     'operation_title', 'dispatched', 'host_command_published'):
             if key in metadata:
                 result[key] = metadata[key]
+    from cgi_pipeline.core import run_archive, storage_routes
+    result = storage_routes.project_result(run_archive.PROJECT_ROOT, result)
     if not latest['terminal'] or latest.get('status', '').endswith(('NEEDS_ATTENTION', 'AUDIT_FAILED')):
         from cgi_pipeline.core.operation_recovery import recover_runtime_result
         canonical = recover_runtime_result(task_id, result)
@@ -242,7 +245,7 @@ def read_audit(task_id: str, audit_dir: Path) -> dict:
                     break
 
     from cgi_pipeline.core.workspace_relocation import project_recovery
-    return project_recovery(result)
+    return storage_routes.project_result(run_archive.PROJECT_ROOT, project_recovery(result))
 
 
 def query_task_result(task_id: str, audit_dir: Path, *, read, steps_for) -> dict:
@@ -286,7 +289,7 @@ def query_task_result(task_id: str, audit_dir: Path, *, read, steps_for) -> dict
         if post_compare:
             result['post_compare'] = post_compare
     from cgi_pipeline.core.workspace_relocation import project_recovery
-    return project_recovery(result)
+    return storage_routes.project_result(run_archive.PROJECT_ROOT, project_recovery(result))
 
 
 def _manifest_for_artifact(task_id: str, artifact_path: str) -> tuple[Path | None, dict]:

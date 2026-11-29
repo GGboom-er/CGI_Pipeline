@@ -39,9 +39,11 @@ def _evidence(result):
             seen.add(path)
 
     receipt = result.get('receipt') if isinstance(result.get('receipt'), dict) else result
-    for artifact in (receipt.get('artifacts') if isinstance(receipt.get('artifacts'), list) else []):
-        add('产物', artifact.get('path') if isinstance(artifact, dict) else artifact)
-    for saved in (result.get('saved_results') if isinstance(result.get('saved_results'), list) else []):
+    artifacts = result.get('effective_artifacts', receipt.get('artifacts'))
+    for artifact in (artifacts if isinstance(artifacts, list) else []):
+        add('产物', (artifact.get('current') or artifact.get('path')) if isinstance(artifact, dict) else artifact)
+    saved_results = result.get('effective_saved_results', result.get('saved_results'))
+    for saved in (saved_results if isinstance(saved_results, list) else []):
         add('已保存场景', (saved.get('path') or saved.get('save_path')) if isinstance(saved, dict) else saved)
     add('作业报告', result.get('report_path'))
     add('操作记录', result.get('audit_path'))

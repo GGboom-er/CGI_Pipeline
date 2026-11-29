@@ -13,8 +13,17 @@ def _valid_task_id(task_id):
         c in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in task_id)
 
 
+def _audit_roots(root, *, include_archives=True):
+    yield root
+    if include_archives and root.name == 'audit':
+        from cgi_pipeline.core import storage_routes
+        archives = dict.fromkeys(storage_routes.local_path(path)
+                                 for path in storage_routes.load(root.parent).get('audit_roots', []))
+        yield from (archive for archive in archives if archive != root)
+
+
 def _audit_candidates(root):
-    """Enumerate the root once, sharing dated-first precedence with single lookup."""
+    """Use newest dated entries before flat entries within this root."""
     try:
         entries = list(root.iterdir())
     except FileNotFoundError:
@@ -24,22 +33,25 @@ def _audit_candidates(root):
     return dated, entries
 
 
-def find_audit_file(task_id, root):
+def find_audit_file(task_id, root, *, include_archives=True):
     root = Path(root)
     if not _valid_task_id(task_id):
         return None
-    dated, _ = _audit_candidates(root)
-    for directory in dated:
-        candidate = directory / f'{task_id}.json'
-        if candidate.exists():
-            return candidate
-    flat = root / f'{task_id}.json'
-    return flat if flat.exists() else None
+    filename = f'{task_id}.json'
+    for audit_root in _audit_roots(root, include_archives=include_archives):
+        dated, _ = _audit_candidates(audit_root)
+        for directory in dated:
+            candidate = directory / filename
+            if candidate.is_file():
+                return candidate
+        flat = audit_root / filename
+        if flat.is_file():
+            return flat
+    return None
 
 
 def find_audit_files(root):
-    """Return each known task path once: newest dated copy, then legacy flat copy."""
-    dated, flat_entries = _audit_candidates(Path(root))
+    """Return each task once, taking the active root before registered archives."""
     files = {}
 
     def collect(entries):
@@ -47,12 +59,14 @@ def find_audit_files(root):
             if path.suffix == '.json' and _valid_task_id(path.stem):
                 files.setdefault(path.stem, path)
 
-    for directory in dated:
-        try:
-            collect(directory.iterdir())
-        except FileNotFoundError:
-            continue  # Another process may have moved a dated directory.
-    collect(flat_entries)
+    for audit_root in _audit_roots(Path(root)):
+        dated, flat_entries = _audit_candidates(audit_root)
+        for directory in dated:
+            try:
+                collect(directory.iterdir())
+            except FileNotFoundError:
+                continue  # Another process may have moved a dated directory.
+        collect(flat_entries)
     return files
 
 
@@ -109,7 +123,7 @@ def task_state(entries):
 def append_submission(audit_dir: Path, task_id: str, api_id: str, queue: str, status: str = 'SUBMITTED', detail: str = '', metadata: dict | None = None, *, durable: bool = False) -> Path:
     """记录提交阶段，避免排队任务或提交中断伪装成 NOT_FOUND。"""
     audit_dir.mkdir(parents=True, exist_ok=True)
-    audit_path = find_audit_file(task_id, audit_dir)
+    audit_path = find_audit_file(task_id, audit_dir, include_archives=False)
     if audit_path is None:
         directory = audit_dir / time.strftime('%Y-%m-%d') if queue == 'foreground' else audit_dir
         directory.mkdir(parents=True, exist_ok=True)
