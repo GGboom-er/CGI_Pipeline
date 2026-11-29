@@ -57,9 +57,9 @@ def build_open_code(source_path: str, dcc_type: str) -> str:
     else:
         lines.extend([
             'import maya.cmds as cmds',
-            'cmds.file(new=True, force=True)' if empty else
-            'cmds.file(sp, open=True, force=True)',
-            'actual = cmds.file(q=True, sn=True) or ""',
+            'from cgi_pipeline.hosts.maya.scene_open import open_maya_scene',
+            'actual = open_maya_scene(cmds, "", force=True)' if empty else
+            'actual = open_maya_scene(cmds, sp, force=True)',
         ])
     lines.extend([
         'expected = ""' if empty else 'expected = sp',

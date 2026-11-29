@@ -59,15 +59,8 @@ def installed_execution_version():
     return 'cgi-execution-v1:' + _implementation_version(execution_only=True)
 
 
-# Protocol 1 runs only a drained lane's native dirty check and clean shutdown.
-# These existing fixed workers were deployed before the versioned attestation.
-CONTROL_PROTOCOL = 1
-_LEGACY_CLEAN_CONTROL_VERSIONS = frozenset({
-    '93bf1ea2779d8bed204c',  # c53a4c806211932f6449
-    '79be11374eda95cd65d2',  # 56b4524d42a6e92452b2
-    '2aa8ff63df896a56af8e',  # 678d90e40e5f18636405
-    'f2add7b0e4e96bcff642',  # c38829550f376a06924b
-})
+# Protocol 2 prohibits a forced kill during a normal shutdown.
+CONTROL_PROTOCOL = 2
 
 
 # Captured during process bootstrap, never recomputed as that process's loaded version.
@@ -147,11 +140,7 @@ def execution_delivery_version(required, lease=None):
 
 def compatible_clean_control_version(lease):
     observed = worker_version(lease)
-    version = observed['version']
-    if (observed.get('control_protocol') == CONTROL_PROTOCOL
-            or version in _LEGACY_CLEAN_CONTROL_VERSIONS):
-        return version
-    return None
+    return observed['version'] if observed.get('control_protocol') == CONTROL_PROTOCOL else None
 
 
 def check_delivery(payload):

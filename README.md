@@ -94,6 +94,8 @@ STDIO 使用所选 Python 环境执行 `python -m cgi_pipeline.server.server`。
 
 MCP 入口随客户端退出；Redis、工作区 Worker 及其后台 DCC 会话按需启动并跨客户端复用，不随入口退出关闭。隔离后台由同一套运行时管理。通过 `pipeline.runtime.start` 选择 `host=maya|blender|ue`，返回宿主确认的 PID。UE 首次拉起需传启用了 UE_MCP_Bridge 的工作副本 `uproject`，`ue.editor.python.execute` 和 `ue.editor.action.invoke` 也可以直接传工程自动拉起。显式端口继续选择已有编辑器。用 `pipeline.runtime.status` 查看各宿主，`pipeline.runtime.stop` 按 `worker_id` 关闭单个宿主，用 `pipeline.runtime.release` 关闭该代工作区拥有的全部宿主。临时工作流自动走相同的关闭和退出检查；非零退出、强制回收或未确认原生退出会记录失败：任务用完先保存，再 release 驻留后台、用 `gui_session` 的 `stop` 关独立桌面 Maya。`status` 同时列出各工作区的独立桌面 Maya，并把确认已死的槽位直接回收为 LOST，不用再单独批准。有驻留后台或独立桌面 Maya 开着时，会自动起一个清扫进程（`runtime/logs/reaper.log`，每台机器只有一个，没东西可管就自己退出）。它把空闲超过 `CGI_RUNTIME_IDLE_TIMEOUT_MIN`（默认 30 分钟，设 0 关闭）、场景已保存的驻留后台和独立桌面 Maya 正常关掉；有未保存改动或状态未知的只记 `idle_release_blocked`，不丢弃，有新调用之前不再重试。旧全局维护只处理 legacy，跳过所有带 runtime 标记的宿主。MCP 断开不代表已提交后台任务取消，可用 `get_task_result(task_id)` 恢复结果。
 
+普通驻留停止与工作流收尾只请求原生退出。到期仍存活时保留进程、通信目录和运行归属，回执给出原退出请求，复核同一会话时不会再发退出命令。新版入口只向已证明支持这项退出约束的 Worker 派发普通关闭。另行授权的强制恢复沿现有明确入口处理。
+
 Windows 共享服务优先脱离客户端 Job 启动；遇到禁止脱离的 Job 时，通过本机 WMI 创建隐藏进程（使用 MCP Python 环境已有的 pywin32）。此路径传递同一环境并继续检查服务就绪，不安装 AI 专用计划任务；若本机策略禁用 WMI，则返回启动失败。Linux/macOS 使用独立进程会话，此次真实验收仅覆盖 Windows。
 
 需要远程访问或独立 HTTP 服务时，给相同入口添加 `--http`，默认监听 `http://127.0.0.1:8000/mcp`；HTTP 与 STDIO 共用上述运行时。

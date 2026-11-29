@@ -137,9 +137,13 @@ class RuntimeControl:
         from cgi_pipeline.core import runtime_version
         required = runtime_version.require_local(runtime_version.LOADED_VERSION, 'runtime controller')
         try:
-            runtime_version.check_worker(required, lease)
+            worker = runtime_version.check_worker(required, lease)
+            if not discard and worker.get('control_protocol') != runtime_version.CONTROL_PROTOCOL:
+                return _result(lease, 'BLOCKED', 'WORKER_CONTROL_PROTOCOL_MISMATCH',
+                               'The owning Worker has no verified no-force shutdown protocol.',
+                               hosts_released=False, safe_to_resume=True)
         except RuntimePoolError as exc:
-            # Only a clean close can dispatch to the exact attested legacy worker.
+            # Cross-release clean control requires a worker attesting no-force shutdown.
             compatible = (runtime_version.compatible_clean_control_version(lease)
                           if exc.code == 'WORKER_VERSION_MISMATCH' and not discard and not target else None)
             if not compatible:
@@ -211,8 +215,8 @@ class RuntimeControl:
                 'slots': result, 'reclaimed': reclaimed, 'gui_sessions': sessions, 'checked_at': checked_at}
 
     @staticmethod
-    def _unknown(lease, error, code='RUNTIME_CONTROL_UNKNOWN'):
-        return _result(lease, 'NEEDS_ATTENTION', code, error, released=False)
+    def _unknown(lease, error, code='RUNTIME_CONTROL_UNKNOWN', **evidence):
+        return _result(lease, 'NEEDS_ATTENTION', code, error, released=False, **evidence)
 
     def _recover(self, row):
         complete, reason = self.publication_complete(row)
@@ -311,7 +315,8 @@ class RuntimeControl:
                 return outcome
             if result.get('status') != 'SUCCESS' or result.get('hosts_released') is not True:
                 return self._unknown(row, result.get('error') or 'Host shutdown outcome is unknown.',
-                                     result.get('error_code') or 'RUNTIME_CONTROL_UNKNOWN')
+                                     result.get('error_code') or 'RUNTIME_CONTROL_UNKNOWN',
+                                     hosts=result.get('hosts', []))
             return self._stop(row, discarded=discard, hosts=result.get('hosts', []))
         except Exception as exc:
             # A late RPC or stop may still be executing. Keep admission fenced.
@@ -444,7 +449,9 @@ def shutdown_owned_hosts(row, discard, target=None):
             selected.append((host, entry, worker))
     states = []
     for host, _, worker in selected:
-        if discard or (worker.process and worker.process.poll() is not None):
+        if getattr(worker, 'shutdown_pending', False):
+            states.append({'host': host, 'dirty': 'NOT_QUERIED', 'shutdown_pending': True})
+        elif discard or (worker.process and worker.process.poll() is not None):
             states.append({'host': host, 'dirty': False if not discard else 'NOT_QUERIED'})
         else:
             if delivery:
@@ -481,15 +488,20 @@ def shutdown_owned_hosts(row, discard, target=None):
     if delivery and not any(state.get('delivery_verified') for state in states):
         return _result(row, 'BLOCKED', 'DELIVERY_NOT_VERIFIED', 'Live Maya did not verify the delivery.',
                        hosts=states, hosts_released=False, safe_to_resume=True)
-    if not discard and any(state['dirty'] is not False and not state.get('delivery_verified') for state in states):
+    if not discard and any(state['dirty'] is not False and not state.get('delivery_verified')
+                           and not state.get('shutdown_pending') for state in states):
         return _result(row, 'BLOCKED', 'RUNTIME_HOST_DIRTY', 'Dirty or unknown host state refuses release.',
                        hosts=states, hosts_released=False, safe_to_resume=True)
     try:
         for index, (host, entry, worker) in enumerate(selected):
-            exit_report = worker.shutdown()
+            exit_report = worker.shutdown(allow_force=discard)
             if exit_report is None and getattr(worker, 'process', None) and getattr(worker, 'host', None):
                 raise RuntimeError(f'{host} returned no shutdown receipt')
             if isinstance(exit_report, dict):
+                if exit_report.get('status') == 'NEEDS_ATTENTION':
+                    states[index]['shutdown'] = exit_report
+                    return _result(row, 'NEEDS_ATTENTION', 'RUNTIME_HOST_STOP_UNKNOWN', exit_report['error'],
+                                   hosts=states, hosts_released=False, safe_to_resume=False)
                 states[index]['exit'] = exit_report
             if worker.process and worker.process.poll() is None:
                 raise RuntimeError(f'{host} host shutdown is not confirmed.')

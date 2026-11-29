@@ -125,13 +125,14 @@ def test_retired_host_without_live_record_requires_exact_clean_exit(unit, matchi
 @pytest.mark.parametrize('discard,target,allowed', [
     (False, None, True), (True, None, False), (False, ('maya', 'one'), False),
 ])
-def test_legacy_worker_clean_release_is_the_only_compatible_rpc(monkeypatch, unit, discard, target, allowed):
+def test_cross_release_clean_control_requires_no_force_attestation(monkeypatch, unit, discard, target, allowed):
     from cgi_pipeline.core import runtime_version, service_manager
 
     lease = ready(unit.pool)
-    legacy = '93bf1ea2779d8bed204c'
+    other_release = 'other-no-force-release'
     monkeypatch.setattr(runtime_version, 'require_local', lambda *_: 'current')
-    monkeypatch.setattr(runtime_version, 'worker_version', lambda lease: {'pid': 1234, 'version': legacy})
+    monkeypatch.setattr(runtime_version, 'worker_version', lambda lease: {
+        'pid': 1234, 'version': other_release, 'control_protocol': runtime_version.CONTROL_PROTOCOL})
     sent = []
     def send(name, *, args, queue):
         sent.append((name, args, queue))
@@ -142,7 +143,7 @@ def test_legacy_worker_clean_release_is_the_only_compatible_rpc(monkeypatch, uni
     if allowed:
         assert result['status'] == 'SUCCESS'
         assert sent == [('cgi_pipeline.core.tasks.execute_runtime_control',
-                         [lease, False, None, legacy], lease['queue'])]
+                         [lease, False, None, other_release], lease['queue'])]
     else:
         assert result['error_code'] == 'WORKER_VERSION_MISMATCH'
         assert not sent
@@ -355,7 +356,7 @@ class Host:
         return {'status': 'SUCCESS', 'detail': json.dumps({'status': 'SUCCESS', 'output': {
             'result': {'dirty': self.dirty, 'scene': 'managed-scene', 'background': self.background}}})}
 
-    def shutdown(self):
+    def shutdown(self, *, allow_force):
         self.closed += 1
         self.dead = True
 
@@ -708,6 +709,53 @@ def test_stop_targets_one_host_and_preserves_sibling(unit, monkeypatch):
     assert response['status'] == 'SUCCESS' and response['stopped'] and not response['released']
     assert unit.pool.validate(lease)['state'] == 'IDLE'
     assert blender.closed == 1 and maya.closed == 0 and not maya.queries
+
+
+def test_normal_release_keeps_draining_and_rechecks_original_shutdown(unit, monkeypatch):
+    lease, pool = hosts(unit, monkeypatch)
+    worker = Host(lease)
+    worker.shutdown_pending = False
+    sent, calls = [], []
+
+    def shutdown(*, allow_force):
+        calls.append(allow_force)
+        if not worker.shutdown_pending:
+            worker.shutdown_pending = True
+            sent.append('shutdown-exact-host')
+            return {'status': 'NEEDS_ATTENTION', 'error': 'shutdown is pending',
+                    'shutdown_task_id': sent[0], 'pid': 2222, 'forced': False}
+        worker.dead = True
+        return {'status': 'SUCCESS', 'shutdown_task_id': sent[0], 'worker_id': 'exact-host',
+                'pid': 2222, 'forced': False, 'shutdown_ack': True}
+
+    worker.shutdown = shutdown
+    pool['maya'] = {'worker': worker}
+    unit.pool.finish_release(lease, False)
+    unit.instance.rpc = control.release_hosts
+    pending = unit.instance.release(params(lease))
+    assert pending['status'] == 'NEEDS_ATTENTION' and pending['released'] is False
+    assert pending['hosts'][0]['shutdown']['shutdown_task_id'] == sent[0]
+    assert unit.pool.validate(lease)['state'] == 'DRAINING'
+    assert 'maya' in pool and not unit.service.stopped
+    final = unit.instance.release(params(lease))
+    assert final['status'] == 'SUCCESS' and final['released']
+    assert final['hosts'][0]['exit']['shutdown_task_id'] == sent[0]
+    assert sent == ['shutdown-exact-host'] and calls == [False, False] and len(worker.queries) == 1
+
+
+@pytest.mark.parametrize('same_build', [False, True])
+def test_normal_control_never_publishes_to_a_v1_worker(unit, monkeypatch, same_build):
+    from cgi_pipeline.core import runtime_version, service_manager
+
+    lease = ready(unit.pool)
+    legacy = {'version': runtime_version.LOADED_VERSION if same_build else '93bf1ea2779d8bed204c',
+              'pid': 1111, 'control_protocol': 1}
+    monkeypatch.setattr(runtime_version, 'worker_version', lambda _lease: legacy)
+    monkeypatch.setattr(service_manager, 'get_celery_app', lambda: pytest.fail('no-force safety must precede dispatch'))
+    result = control.RuntimeControl._rpc(lease, False)
+    assert result['status'] == 'BLOCKED' and result['hosts_released'] is False
+    expected = 'WORKER_CONTROL_PROTOCOL_MISMATCH' if same_build else 'WORKER_VERSION_MISMATCH'
+    assert result['error_code'] == expected
 
 
 def test_observation_does_not_reclaim_dead_slot_or_start_reaper(unit):

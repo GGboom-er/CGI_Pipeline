@@ -5,8 +5,11 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from cgi_pipeline.core import storage_routes
 from cgi_pipeline.core.path_guard import is_protected_path
 from cgi_pipeline.core.receipt import make_receipt
+from cgi_pipeline.core.scene_files import is_managed_path
+from cgi_pipeline.hosts.maya.scene_open import open_maya_scene
 from cgi_pipeline.paths import REPOSITORY_ROOT
 
 
@@ -17,12 +20,6 @@ def _maya_cmds():
     import maya.cmds as cmds
 
     return cmds
-
-
-def _is_under_project_sandbox(path: Path) -> bool:
-    resolved = path.resolve()
-    root = REPOSITORY_ROOT.resolve()
-    return resolved.is_relative_to(root / "projects") or resolved.is_relative_to(root / "runs")
 
 
 def _scene_state(cmds) -> dict:
@@ -59,7 +56,7 @@ def execute(payload: dict) -> dict:
         action = "已创建空 Maya 场景"
         target = "<new_scene>"
         try:
-            cmds.file(new=True, force=force)
+            open_maya_scene(cmds, "", force=force)
         except Exception as exc:
             return _error(started_at, str(exc))
     else:
@@ -72,9 +69,13 @@ def execute(payload: dict) -> dict:
         if target_path.suffix.lower() not in _SCENE_SUFFIXES:
             return _error(started_at, "仅支持 .ma 和 .mb Maya 场景文件。")
 
-        target_path = target_path.resolve()
+        if not is_protected_path(file_path):
+            try:
+                target_path = storage_routes.relocated_path(REPOSITORY_ROOT, target_path).resolve()
+            except (OSError, ValueError) as exc:
+                return _error(started_at, str(exc))
         target = target_path.as_posix()
-        if is_protected_path(target) or not _is_under_project_sandbox(target_path):
+        if is_protected_path(file_path) or is_protected_path(target) or not is_managed_path(target_path, REPOSITORY_ROOT):
             return make_receipt(
                 "maya_open_scene",
                 "BLOCKED",
@@ -89,7 +90,7 @@ def execute(payload: dict) -> dict:
 
         action = "已打开 Maya 任务沙盒场景"
         try:
-            cmds.file(target, open=True, force=force)
+            open_maya_scene(cmds, target, force=force, data_root=REPOSITORY_ROOT)
         except Exception as exc:
             return _error(started_at, str(exc))
 

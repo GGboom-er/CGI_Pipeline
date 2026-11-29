@@ -59,26 +59,39 @@ class ManagedProcess:
     def _cleanup_ipc_dirs(self):
         self.ipc.close()
 
-    def shutdown(self, reason='release'):
+    @property
+    def shutdown_pending(self):
+        return bool(getattr(self, '_shutdown_request', None)) and self.exit_report is None
+
+    def shutdown(self, reason='release', *, allow_force=True):
         if self.exit_report is not None:
             return self.exit_report
         if not self.process:
             self._cleanup_ipc_dirs()
             return None
         task_id = 'shutdown-' + self.worker_id
-        acknowledged = False
-        requested = self.process.poll() is None
+        request = getattr(self, '_shutdown_request', None)
+        requested = request is not None or self.process.poll() is None
         forced = reason.startswith(('IPC timeout:', 'batch IPC timeout:'))
         error = ''
-        if requested:
+        if self.process.poll() is None:
             try:
-                acknowledged = self.request_shutdown(task_id)
+                if request is None:
+                    request = self._shutdown_request = {'task_id': task_id, 'acknowledged': False}
+                    request['acknowledged'] = self.request_shutdown(task_id)
                 self.process.wait(timeout=60)
             except Exception as exc:
-                forced = True
                 error = f'Graceful {self.host} shutdown did not complete: {exc}'
-                self._kill_process_tree()
-                self.process.wait(timeout=10)
+                if self.process.poll() is None:
+                    if not allow_force:
+                        return {'status': 'NEEDS_ATTENTION', 'host': self.host, 'worker_id': self.worker_id,
+                                'pid': self.process.pid, 'shutdown_task_id': task_id, 'requested': True,
+                                'shutdown_ack': bool(request and request['acknowledged']), 'forced': False,
+                                'error': error}
+                    forced = True
+                    self._kill_process_tree()
+                    self.process.wait(timeout=10)
+        acknowledged = bool(request and request['acknowledged'])
         if hasattr(self, '_stderr_log') and self._stderr_log:
             self._stderr_log.close()
         ack_path = self.result_dir / (task_id + '.json')
@@ -104,7 +117,8 @@ class ManagedProcess:
                            acknowledged=acknowledged and normal_exit_marker, fatal=fatal, crashes=crash_files)
         report = dict(host=self.host, worker_id=self.worker_id, pid=self.process.pid,
                       runtime_id=self.runtime.runtime_id, generation=self.runtime.generation,
-                      reason=reason, requested=requested, shutdown_ack=acknowledged, forced=forced,
+                      reason=reason, requested=requested, shutdown_task_id=task_id,
+                      shutdown_ack=acknowledged, forced=forced,
                       exit_code=self.process.returncode, crash_files=crash_files, fatal_stderr=fatal,
                       status='SUCCESS' if clean else 'ERROR', error=error,
                       stderr=str(stderr), temp_dir=str(self.temp_dir))

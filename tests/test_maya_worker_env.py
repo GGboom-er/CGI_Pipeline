@@ -52,6 +52,50 @@ def test_shutdown_requires_clean_exit_and_ack(tmp_path, host, exit_code, ack, fa
     worker.process.wait.assert_called_once()
 
 
+@pytest.mark.parametrize('host', ['maya', 'blender', 'ue'])
+@pytest.mark.parametrize('force', [False, True])
+def test_pending_native_shutdown_never_resends_and_only_explicit_force_kills(tmp_path, host, force):
+    from subprocess import TimeoutExpired
+    from unittest.mock import Mock
+    from cgi_pipeline.hosts.managed_process import ManagedProcess
+
+    worker = ManagedProcess()
+    worker.host, worker.worker_id, worker.exit_report = host, 'owned-host', None
+    worker.runtime = SimpleNamespace(root=tmp_path, runtime_id='slot', generation='generation')
+    worker.result_dir = worker.temp_dir = tmp_path
+    worker.ipc = Mock()
+    worker.process = Mock(pid=123, returncode=0)
+    worker.process.poll.return_value = None
+    worker.process.wait.side_effect = [TimeoutExpired(host, 60), 0]
+    worker._kill_process_tree = Mock()
+    worker._stderr_log = (tmp_path / 'stderr').open('w')
+    if host == 'ue':
+        worker._stderr_log.write('LogExit: Exiting.\n')
+
+    result = worker.shutdown(allow_force=force)
+    task_id = 'shutdown-owned-host'
+    assert result['shutdown_task_id'] == task_id
+    worker.ipc.send.assert_called_once_with({'api_id': '__DIE__', 'task_id': task_id})
+    if force:
+        assert result['status'] == 'ERROR' and result['forced'] is True
+        worker._kill_process_tree.assert_called_once()
+    else:
+        assert result['status'] == 'NEEDS_ATTENTION' and result['forced'] is False
+        assert worker.shutdown_pending and worker.exit_report is None
+        assert not worker._stderr_log.closed
+        worker.ipc.close.assert_not_called()
+        worker._kill_process_tree.assert_not_called()
+        assert not (tmp_path / 'host_exits').exists()
+        (tmp_path / (task_id + '.json')).write_text(json.dumps({'task_id': task_id, 'status': 'SUCCESS'}))
+        worker.process.poll.return_value = 0
+        final = worker.shutdown(allow_force=False)
+        assert final['shutdown_task_id'] == task_id and final['shutdown_ack'] is True
+        assert final['status'] == 'SUCCESS' and not final['forced'] and not worker.shutdown_pending
+        worker.ipc.send.assert_called_once()
+        worker._kill_process_tree.assert_not_called()
+        worker.ipc.close.assert_called_once()
+
+
 def test_mayapy_uses_host_packages_without_brain_site_packages(monkeypatch):
     monkeypatch.setenv("PYTHONPATH", r"C:\existing")
     monkeypatch.setenv("PYTHONNOUSERSITE", "0")
