@@ -29,6 +29,8 @@ Maya绑定的实际能力调用、原生数组协议与验证方式见 [Maya绑�
 
 将 Maya Rig Master 制作为 Proxy Rig 时，沿仓内原生 [proxy-rig Skill](.agents/skills/proxy-rig/SKILL.md) 取得当前施工步骤、门禁及交付要求。
 
+旧施工草稿中的 Alembic 目标清理、旧代理形状清理、带相对增量的 Blend Shape 中间帧和 `rig_only` 参数仍待实现或找回源码。相关测试保留待补齐。选取 Rig Master 已有工作流的 `rig` 来源解析分支。
+
 CLI 的 `run-api` / `run-chain` 和 Dashboard 节点执行复用服务提交 owner，统一参数校验、工作区绑定和队列提交；CLI 不再单独创建并关闭 DCC Worker。CLI 三类执行命令均可传 `--business-task-id` / `--workspace-id`。
 
 ### 当前维护边界

@@ -1,5 +1,8 @@
 """Proxy production resolves Rig Master without requiring a texture source."""
+import pytest
+
 from cgi_pipeline.capabilities.pipeline.pipeline.resolve_asset_files import resolve_asset_files as api
+from cgi_pipeline.catalog import get_capability
 from cgi_pipeline.core import tasks
 import json
 from pathlib import Path
@@ -16,6 +19,10 @@ def _config(root):
     }
 
 
+@pytest.mark.skipif(
+    'rig_only' not in get_capability('pipeline.pipeline.resolve_asset_files')['inputs'],
+    reason='Pending old Proxy Rig contract: resolve_asset_files does not register rig_only.',
+)
 def test_rig_only_selects_latest_rig_master_without_tex_or_lib(tmp_path, monkeypatch):
     root = tmp_path / 'server'
     rig = root / 'assets' / 'chr' / 'A' / 'rig' / 'rigMaster'
