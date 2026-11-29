@@ -2,7 +2,7 @@
 name: cgi-pipeline-operator
 description: Use CGI Pipeline MCP to observe or operate live Maya, Blender or Unreal scenes and assets (review, exports, checks, registered workflows), and to capture any Windows window or monitor, including minimized ones. Not for tool development, CGI source changes, service deployment, or reading an image already supplied.
 metadata:
-  maintenance_owner: Y:/GGbommer/scripts/Notes/ai/projects/cgi_pipeline.md
+  maintenance_owner: ../../../README.md
   output_contract:
     must_include: [selected API or workflow, execution result, report path when returned, image path and observed context for visual work, visible facts and unverified limits]
     must_not_include: [legacy named MCP tools, direct DCC socket control, a second Python environment, visual claims from a file path or receipt alone]
@@ -74,6 +74,6 @@ Report focus only from meaningful observations. A zero foreground handle or miss
 
 CGI starts and reuses its serial queue and workers; do not manually manage Redis/Celery for ordinary work. For an authorized task, launch or normally close/restart the target DCC using verified executable/project paths. Use start_session and stop_session for an owned DCC, then check the exit receipt. Reuse matching sessions, preserve unsaved work, and protect unrelated sessions from force termination. An owned session's confirmed exit receipt closes that operation. Discover again when identity, scene ownership or exit outcome is uncertain. Scene operations remain through CGI, without client raw sockets or legacy named tools.
 
-Shared Python: the brain Python whose location is written only in Notes `ai/scripts/brain_env.json` (currently `Y:/GGbommer/scripts/.conda_envs/brain/python.exe`). This repo's `environment.yml` (via `bin/setup.bat`) and Notes `ai/scripts/ensure_runtime.ps1` own dependency restoration; do not create another environment or use system Python.
+Ordinary work uses the connected CGI MCP. Route environment or service faults to the existing deployment owner in `../../../DEPLOYMENT.md`. Do not create a separate environment or substitute system Python.
 
-Runtime/workspace details: `../../../README.md`. Capability gaps go to `Y:/GGbommer/scripts/Notes/ai/projects/cgi_pipeline.md` and its existing task/authorization: reuse or repair first, register and verify before claiming availability. Workflow/adapter/config/service changes follow that owner; this Skill maintains no parallel API catalog.
+Resolve the Skill's actual source file before following package-relative paths. Runtime and workspace details and the CGI maintenance entry are in `../../../README.md`. Handle capability gaps under the existing task and authorization, then register and verify the result before claiming availability. The same owner handles workflow, adapter, configuration, and service changes. The MCP catalog remains the capability source.

@@ -6,7 +6,7 @@ metadata:
   domain: maya/rig
   scope: project_operation
   task_kind: workflow
-  maintenance_owner: Y:/GGbommer/scripts/Notes/ai/projects/cgi_pipeline.md
+  maintenance_owner: ../../../README.md
   output_contract:
     must_include: [工作流运行行, 角色来源与会话范围, 适用步骤的处理或不适用依据, 分部决定与实际阅图依据, 实际文件与验证回执, 总耗时及可得分项和未知部分, 缺口及待验范围]
     must_not_include: [为制作新建或恢复任务, 制作中修改接口代码, 擅改正式源或无关场景, 按名字全删CGI组, 未核实保留理由即报清理完成, 自增权重总量预算或姿态验收, 可接受小问题扩大任务, 重发结果未知的写操作, 文字冒充代码修复或性能验收]

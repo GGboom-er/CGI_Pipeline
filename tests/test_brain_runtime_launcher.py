@@ -1,4 +1,5 @@
 """Cold deployment and storage relocation through the Brain-root launcher."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,8 @@ import pytest
 BIN = Path(__file__).resolve().parents[1] / "bin"
 sys.path.insert(0, str(BIN))
 import manage_brain_runtime as manager
-from plan_runtime_storage import storage_plan
+import plan_runtime_storage as storage
+from plan_runtime_storage import storage_plan, update_storage
 
 
 @pytest.fixture
@@ -138,6 +140,116 @@ def test_storage_preview_preserves_work_order_and_legacy_alias(tmp_path):
     assert checked["proposed_map"]["tasks"] == {"P046": str(new / rel)}
     assert checked["proposed_map"]["migrations"][0]["source"] == original["migrations"][0]["source"]
     assert source.read_bytes() == before and not (new / manager.RUNTIME_LOCATION / "storage_map.json").exists()
+
+
+@pytest.fixture
+def storage_migration(deployment, tmp_path, monkeypatch):
+    old, new = tmp_path / "old", deployment.root.parents[2]
+    source = old / manager.RUNTIME_LOCATION / "storage_map.json"
+    relative = Path("project/dev/ai/P046_task/work/cgi")
+    original = {"schema_version": 1, "tasks": {"P046": str(old / relative)}, "projects": {},
+                "workspaces": [{"workspace_id": "P046", "project": "default", "path": str(old / relative)}],
+                "migrations": [], "audit_roots": [str(old / manager.RUNTIME_LOCATION / "audit")]}
+    manager.write_json(source, original)
+    # Preserve the exact BOM and CRLF across rollback, including the original formatting.
+    source.write_bytes(b"\xef\xbb\xbf" + source.read_bytes().replace(b"\n", b"\r\n"))
+    target, state = deployment.root / "storage_map.json", new / relative / ".info/run_state.json"
+    manager.write_json(state, {"project": "default", "wf_id": "P046"})
+    audit = deployment.root / "audit/original.json"
+    audit.parent.mkdir()
+    audit.write_bytes(b"{\"business-task\":\"P046\"}\n")
+    service = {"status": "STOPPED"}
+    monkeypatch.setattr(manager, "service", lambda *args: service)
+    return SimpleNamespace(old=old, new=new, source=source, target=target, deployment=deployment,
+                           state=state, audit=audit, service=service, case=(old, new, source))
+
+
+@pytest.mark.parametrize("copied_map", [False, True])
+def test_storage_apply_seals_exact_map_and_rollback_restores_original(storage_migration, copied_map):
+    case = storage_migration
+    before = case.source.read_bytes()
+    if copied_map:
+        case.target.write_bytes(before)
+    plan = storage_plan(*case.case)
+    assert plan["status"] == "PLAN_VALIDATED"
+    assert plan["source_sha256"] == hashlib.sha256(before).hexdigest()
+    assert plan["target_before_sha256"] == (plan["source_sha256"] if copied_map else None)
+    outcome = update_storage(*case.case, plan["plan_fingerprint"])
+    assert outcome["status"] == "APPLIED" and outcome["target_sha256"] == plan["proposed_sha256"]
+    mapping = manager.read_json(case.target)
+    assert mapping["workspaces"][0]["workspace_id"] == "P046"
+    assert mapping["workspaces"][0]["path"] == str(case.state.parents[1])
+    assert Path(outcome["backup"]).read_bytes() == before
+    assert {Path(item["source"]) for item in mapping["migrations"]} == {
+        case.old / "project", case.old / manager.RUNTIME_LOCATION,
+    }
+    assert case.source.read_bytes() == before and case.audit.read_bytes() == b"{\"business-task\":\"P046\"}\n"
+    restored = update_storage(*case.case, plan["plan_fingerprint"], rollback=True)
+    assert restored["status"] == "ROLLED_BACK"
+    if copied_map:
+        assert case.target.read_bytes() == before
+    else:
+        assert not case.target.exists()
+
+
+@pytest.mark.parametrize("reason", ["missing", "identity", "external", "target"])
+def test_storage_apply_pending_never_writes(storage_migration, reason):
+    case = storage_migration
+    if reason == "missing":
+        case.state.unlink()
+    elif reason == "identity":
+        manager.write_json(case.state, {"project": "other", "wf_id": "P046"})
+    elif reason == "external":
+        mapping = manager.read_json(case.source)
+        mapping["audit_roots"] = [str(case.old.parent / "external-audit")]
+        manager.write_json(case.source, mapping)
+    else:
+        case.target.write_bytes(b"{\"local\":true}\n")
+    before = case.target.read_bytes() if case.target.exists() else None
+    plan = storage_plan(*case.case)
+    assert plan["status"] == "PLAN_PENDING"
+    assert update_storage(*case.case, plan["plan_fingerprint"]) == plan
+    assert not case.deployment.directory.exists()
+    assert (case.target.read_bytes() if case.target.exists() else None) == before
+
+
+def test_storage_apply_refuses_expired_plan_and_busy_deployment(storage_migration, monkeypatch):
+    case = storage_migration
+    plan = storage_plan(*case.case)
+    case.source.write_bytes(case.source.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="计划已变化"):
+        update_storage(*case.case, plan["plan_fingerprint"])
+    plan = storage_plan(*case.case)
+    case.state.write_bytes(case.state.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="计划已变化"):
+        update_storage(*case.case, plan["plan_fingerprint"])
+    plan = storage_plan(*case.case)
+    case.service["status"] = "RUNNING"
+    with pytest.raises(RuntimeError, match="仍有 HTTP"):
+        update_storage(*case.case, plan["plan_fingerprint"])
+    case.service["status"] = "STOPPED"
+    marker = case.deployment.root / "projects/default/P046/.info/gui_sessions/active.json"
+    manager.write_json(marker, {"session_id": "test"})
+    monkeypatch.setattr(storage, "run_json", lambda *args: False)
+    with pytest.raises(RuntimeError, match="托管 Maya"):
+        update_storage(*case.case, plan["plan_fingerprint"])
+    assert not case.target.exists() and not case.deployment.directory.exists()
+
+
+def test_storage_rollback_refuses_replaced_map_or_backup(storage_migration):
+    case = storage_migration
+    plan = storage_plan(*case.case)
+    outcome = update_storage(*case.case, plan["plan_fingerprint"])
+    applied = case.target.read_bytes()
+    case.target.write_bytes(applied + b"\n")
+    with pytest.raises(ValueError, match="未回退"):
+        update_storage(*case.case, plan["plan_fingerprint"], rollback=True)
+    assert case.target.read_bytes() == applied + b"\n"
+    case.target.write_bytes(applied)
+    Path(outcome["backup"]).write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="未回退"):
+        update_storage(*case.case, plan["plan_fingerprint"], rollback=True)
+    assert case.target.read_bytes() == applied
 
 
 def test_protected_and_redirected_destinations_are_read_only(deployment, tmp_path):

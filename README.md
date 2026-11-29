@@ -62,10 +62,15 @@ Dashboard 取消先持久化 `CANCEL_REQUESTED`，执行器在开始执行或下
 
 ## 运行环境
 
-- Python：共享大脑环境 `Y:/GGbommer/scripts/.conda_envs/brain`（Python 3.11），CGI 与大脑及其他本地工具共用。
-- Redis：Notes 受管 `Tools/_managed/redis/redis-server.exe`。
+- Python 3.11、Redis 和 DCC 程序使用目标机的本机配置。仓库依赖声明、配置路径和冷启动预检见 [部署说明](DEPLOYMENT.md)。
 - Worker：按工作区分配 `cgi_slot_*` 队列和各自的 solo Worker、DCC warm pool。`CGI_RUNTIME_MAX_SLOTS=3`、`CGI_RUNTIME_MIN_FREE_GB=8`、`CGI_RUNTIME_THREADS=6` 可配置；线程和内存为预算/准入，非操作系统硬配额。旧 `cgi_queue` 保留未绑定只读/UE旁路与迁移兼容。
-- DCC：Maya 2025+、Blender 5.0+、UE 5.x；路径通过 `.env` 和 `config/{project}_config.json` 配置。
+- DCC 支持 Maya 2025+、Blender 5.0+、UE 5.x。项目业务配置保留在 `config/{project}_config.json`。
+
+### 搬迁已有 Brain 工作区
+
+复制并核对目标 Brain 的工作区与审计原件后，运行部署说明中的存量预览。只有 `PLAN_VALIDATED` 可以应用。保留收到的 `plan_fingerprint`，在目标部署冷停时给同一个命令追加 `--apply --expected-plan <plan_fingerprint>`。`PLAN_PENDING` 表示有资料缺失、身份不符、外部路径待确认或目标映射冲突。
+
+应用回执包含新映射 SHA 和旧映射备份路径。需要撤回时保持冷停，给同一个命令追加 `--rollback --expected-plan <plan_fingerprint>`，恢复目标映射的原字节或原先不存在的状态。其间工作区编号、资产和历史审计原件保持原样。 [部署说明](DEPLOYMENT.md)
 
 ## 快速使用
 
@@ -278,13 +283,12 @@ Maya、Blender、UE 共用 package 登记、公共 Python 加载器和部署一�
 
 ### 安装与调用
 
-全部共享入口在 Y 盘。Maya 环境安装仍由 Notes `DCC/maya/environment/install.ps1` 管理；CGI SDK 由 `deploy/maya/modules/CGIPipeline.mod` 暴露。Blender/UE 共用下面的安装器，默认只预览，合并用户环境变量，保留其他路径，回执在 `runtime/installations/`：
+从 Brain 的 CGI 维护仓准备目标机环境并安装 Maya SDK。Blender 和 UE 使用同一仓的宿主安装器，执行时传入目标机已验证的 Python。安装器合并用户环境路径，回执位于 `runtime/installations/`。参见 [部署说明](DEPLOYMENT.md)。
 
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File deploy/install_tools.ps1 -HostName blender -Action Preview
-pwsh -NoProfile -ExecutionPolicy Bypass -File deploy/install_tools.ps1 -HostName blender -Action Install
-pwsh -NoProfile -ExecutionPolicy Bypass -File deploy/install_tools.ps1 -HostName ue -Action Install
-# Check 检查；Uninstall 撤回安装器拥有的路径；撤回后重启宿主。
+```text
+pwsh -NoProfile -File deploy/install_tools.ps1 -HostName blender -Action Preview -Python <python.exe>
+pwsh -NoProfile -File deploy/install_tools.ps1 -HostName blender -Action Install -Python <python.exe>
+pwsh -NoProfile -File deploy/install_tools.ps1 -HostName ue -Action Install -Python <python.exe>
 ```
 
 Blender 使用 `BLENDER_SYSTEM_SCRIPTS` 指向 `deploy/blender/scripts`，启动模块接入 SDK 路径，并在 GUI 会话自动启动 CGI 自有前台桥接；后台会话不启动监听。UE 使用 `UE_PYTHONPATH` 指向 `src`，目标工程需启用 PythonScriptPlugin。采用各宿主原生环境机制（[Blender 部署说明](https://docs.blender.org/manual/nl/5.0/advanced/deploying_blender.html)、[UE Python 说明](https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python?application_version=5.7)）。不向宿主加入 Brain 的 site-packages。已有 DCC 和启动器保留旧环境，安装后重新启动宿主及其启动器；本轮冷启动测试从持久化用户变量刷新父进程环境后启动。
