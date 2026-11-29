@@ -21,6 +21,7 @@ from publish_runtime_release import files, publish, release_version
 SOURCE = Path(__file__).resolve().parents[1]
 SOURCE_LOCATION = Path("tools/pipeline/cgi/cgiPipeline")
 RUNTIME_LOCATION = Path("system/runtime/cgi")
+MACHINE_PROFILE_LOCATION = Path("system/local/cgi_runtime_machine.json")
 PATH_FIELDS = ("python", "powershell", "mayapy", "blender", "ue_editor", "redis_server", "redis_config")
 SETTINGS = {*PATH_FIELDS, "redis_url", "redis_result_url", "port", "default_project"}
 SERVICE_ACTIONS = ("start", "status", "stop", "restart")
@@ -122,7 +123,7 @@ class Deployment:
         self.active = self.directory / "active.json"
         self.dependencies = self.root / "dependencies"
         self.explicit_profile = profile is not None
-        self.profile = profile or self.directory / "machine.json"
+        self.profile = profile or brain / MACHINE_PROFILE_LOCATION
         self.runtime = self.root / "runtime"
         self.logs = self.root / "logs"
         for path in (self.root, self.directory, self.releases, self.dependencies, self.runtime,
@@ -344,7 +345,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("preview", "prepare", "preflight", "activate", "rollback", *SERVICE_ACTIONS))
     parser.add_argument("--brain-root", type=Path)
-    parser.add_argument("--machine-config", type=Path)
+    parser.add_argument("--machine-config", "--profile", type=Path,
+                        help="覆盖本机默认配置 system/local/cgi_runtime_machine.json")
     parser.add_argument("--release", help="本机发布版本号，用于预检或激活")
     parser.add_argument("--startup", action="store_true")
     parser.add_argument("--quiet", action="store_true")

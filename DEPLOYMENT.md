@@ -5,7 +5,7 @@
 把本独立仓检出到 `<Brain>/tools/pipeline/cgi/cgiPipeline`。本机运行数据使用 `<Brain>/system/runtime/cgi`。仓内的 `bin/manage_brain_runtime.py` 管理该位置下 `deployment/releases`、`deployment/active.json` 和登录启动回执。服务使用现有受管 HTTP 启停和 PID 身份校验。
 
 1. 按本仓 [Python 依赖声明](environment.yml) 准备目标机的 CGI Python 3.11 环境，并准备 PowerShell 7、Maya 2025 和 Redis。使用 `<Brain>/system/runtime/cgi/dependencies` 存放 Maya 自带 Python 的补充依赖，包含当前已验的 `beartype` 与 `filelock 3.29.0`。需要 Blender 或 Unreal 时，在本机安装程序和对应桥接或插件。
-2. 按 `bin/runtime-machine.example.json` 在该部署目录建立本机 `machine.json`。可给已安装解释器、Redis 二进制及配置和 DCC 程序的绝对路径。留空的 Python 使用当前 3.11 解释器，PowerShell 和 Maya 使用发现结果。Redis 凭据由本机进程环境提供。若连接已有 Redis，使用目标机自己的服务和数据库。
+2. 参考 [本机配置样例](bin/runtime-machine.example.json)，在目标机创建 `<Brain>/system/local/cgi_runtime_machine.json`。配置已安装的解释器、Redis 二进制及配置和 DCC 程序的绝对路径。留空的 Python 使用当前 3.11 解释器，PowerShell 和 Maya 使用发现结果。Redis 凭据由本机进程环境提供。若连接已有 Redis，使用目标机自己的服务和数据库。使用旧配置或隔离配置时，可显式传 `--machine-config <配置文件绝对路径>`，也可用 `--profile`。
 3. 用本机 CGI Python 从本仓执行以下入口。标准检出位置可省略 `--brain-root`，也可显式传入。每个动作输出 JSON 回执。
 
    ```text

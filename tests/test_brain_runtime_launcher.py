@@ -56,8 +56,16 @@ def test_preview_and_seal_omit_local_environment_and_runtime(deployment):
 
 
 def test_machine_identity_and_strict_native_preflight(deployment, monkeypatch):
+    brain = deployment.root.parents[2]
+    assert deployment.profile == brain / "system/local/cgi_runtime_machine.json"
+    legacy = deployment.directory / "machine.json"
+    manager.write_json(legacy, {"port": 9080})
+    assert deployment.settings()["port"] == 8000
+    assert manager.Deployment(brain, legacy).settings()["port"] == 9080
+    manager.write_json(deployment.profile, {"port": 9081})
+    assert deployment.settings()["port"] == 9081
     with pytest.raises(ValueError, match="本机配置不存在"):
-        manager.Deployment(deployment.root.parents[2], deployment.directory / "missing.json").settings()
+        manager.Deployment(brain, deployment.directory / "missing.json").settings()
     with pytest.raises(ValueError, match="不含凭据"):
         manager.checked_redis_url("redis://user:secret@127.0.0.1/0", "redis_url")
     with pytest.raises(ValueError, match="mayapy"):
@@ -277,7 +285,6 @@ def test_protected_and_redirected_destinations_are_read_only(deployment, tmp_pat
 
 
 def test_login_receipt_keeps_configuration_failure(deployment):
-    deployment.profile = deployment.directory / "machine.json"
     manager.write_json(deployment.profile, {"mayapy": str(deployment.directory / "missing.exe")})
     args = SimpleNamespace(action="start", startup=True, attempts=2, retry_delay=0)
     result = manager.logged_service(deployment, args)

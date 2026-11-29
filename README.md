@@ -62,7 +62,7 @@ Dashboard 取消先持久化 `CANCEL_REQUESTED`，执行器在开始执行或下
 
 ## 运行环境
 
-- Python 3.11、Redis 和 DCC 程序使用目标机的本机配置。仓库依赖声明、配置路径和冷启动预检见 [部署说明](DEPLOYMENT.md)。
+- Python 3.11、Redis 和 DCC 程序使用 `<Brain>/system/local/cgi_runtime_machine.json` 的本机配置。仓库依赖声明和冷启动预检见 [部署说明](DEPLOYMENT.md)。
 - Worker：按工作区分配 `cgi_slot_*` 队列和各自的 solo Worker、DCC warm pool。`CGI_RUNTIME_MAX_SLOTS=3`、`CGI_RUNTIME_MIN_FREE_GB=8`、`CGI_RUNTIME_THREADS=6` 可配置；线程和内存为预算/准入，非操作系统硬配额。旧 `cgi_queue` 保留未绑定只读/UE旁路与迁移兼容。
 - DCC 支持 Maya 2025+、Blender 5.0+、UE 5.x。项目业务配置保留在 `config/{project}_config.json`。
 
