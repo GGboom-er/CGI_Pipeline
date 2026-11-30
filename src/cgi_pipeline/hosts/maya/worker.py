@@ -216,20 +216,20 @@ class MayaCommandPortWorker:
         self._remote_batch_func = None
 
     def _send_bootstrap(self, deadline):
-        # 读取 RPyC 服务器脚本，并把 MCP server 进程的 site-packages 路径
-        # 注入到脚本顶部的占位常量 _CGI_INJECT_SITE_PACKAGES 里。
-        # 这样 Maya 会沿仓库 conda env 找到 rpyc，不需要往 mayapy pip install。
-        server_script = (SOURCE_ROOT / 'cgi_pipeline' / 'hosts' / 'maya' / 'rpyc_server.py').read_text(encoding='utf-8')
+        from importlib.util import find_spec
 
-        import site as _site
-        inject_paths = list(dict.fromkeys(  # 去重，保留顺序
-            [p for p in _site.getsitepackages() if p]
-            + [_site.getusersitepackages()]
-        ))
-        inject_literal = '[' + ', '.join(repr(p) for p in inject_paths) + ']'
+        # Give Maya only the Python packages required by the bridge.
+        package_files = {}
+        for name in ('plumbum', 'rpyc'):
+            spec = find_spec(name)
+            if spec is None or not spec.origin or not spec.submodule_search_locations:
+                raise ImportError(f'CGI Maya 通信依赖缺失：{name}')
+            package_files[name] = str(Path(spec.origin).resolve())
+
+        server_script = (SOURCE_ROOT / 'cgi_pipeline' / 'hosts' / 'maya' / 'rpyc_server.py').read_text(encoding='utf-8')
         server_script = server_script.replace(
-            '_CGI_INJECT_SITE_PACKAGES = []',
-            f'_CGI_INJECT_SITE_PACKAGES = {inject_literal}',
+            '_CGI_BRIDGE_PACKAGE_FILES = {}',
+            f'_CGI_BRIDGE_PACKAGE_FILES = {package_files!r}',
             1,
         )
         server_script += f"\n_start_rpyc_server(port={self.rpyc_port})\n"
@@ -371,7 +371,7 @@ def _cgi_run_batch_json(payload_json):
         if not is_maya_commandport_available(self.host, self.port):
             raise RuntimeError(
                 f'Maya commandPort 不可用 ({self.host}:{self.port})。'
-                f'请在 Maya 中执行: cmds.commandPort(name=":{self.port}", sourceType="python")'
+                f'请在 Maya 中执行: cmds.commandPort(name="127.0.0.1:{self.port}", sourceType="python", echoOutput=False)'
             )
 
         try:

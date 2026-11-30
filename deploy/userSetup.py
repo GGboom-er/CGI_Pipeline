@@ -18,7 +18,8 @@ def start_cgi_pipeline_ports():
     for port in maya_scan_ports():
         address = f"127.0.0.1:{port}"
         try:
-            cmds.commandPort(name=address, sourceType="python", echoOutput=True)
+            # Maya can re-enter the output callback while reporting a startup error.
+            cmds.commandPort(name=address, sourceType="python", echoOutput=False)
         except RuntimeError:
             continue
         if cmds.commandPort(address, query=True):

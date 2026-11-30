@@ -185,7 +185,7 @@ def submit_foreground_task(payload: dict, sync: bool = False, *, maintenance=Fal
             'task_id': task_id,
             'status': 'SUBMIT_FAILED',
             'error': err_msg,
-            'recovery_hint': f'请确保 Maya 中已执行 cmds.commandPort(name=":{port}", sourceType="python", echoOutput=True)'
+            'recovery_hint': f'请确保 Maya 中已执行 cmds.commandPort(name="127.0.0.1:{port}", sourceType="python", echoOutput=False)'
         }
 
     outcome = {

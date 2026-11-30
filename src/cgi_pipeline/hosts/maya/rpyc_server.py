@@ -21,27 +21,33 @@
 # Server 层：覆写 _authenticate_and_serve_client，吃掉路径 B（不 raise）
 
 # ══════════════════════════════════════════════════════════════
-# 依赖路径注入（必须在 import rpyc 之前执行）
-#
-# Maya 自带的 Python 解释器默认看不到仓库 conda env 的 site-packages。
-# worker._send_bootstrap 会把 MCP server 进程的 site-packages 路径列表
-# 作为常量 _CGI_INJECT_SITE_PACKAGES 替换进本文件顶部；我们在此把这些
-# 路径塞进 sys.path，让 Maya 能 import 到 cgi_pipeline env 里的 rpyc。
-# 这样就不用再往 mayapy 里 pip install 任何东西，换机器也不用重装。
-# ══════════════════════════════════════════════════════════════
-import sys
-_CGI_INJECT_SITE_PACKAGES = []  # noqa: E501 ← 由 worker._send_bootstrap 运行时替换
-for _p in _CGI_INJECT_SITE_PACKAGES:
-    if _p and _p not in sys.path:
-        sys.path.insert(0, _p)
-
-import threading
-import socket
+# Load the bridge packages from their own package files. Maya's search path,
+# including Autodesk's USD and native extensions, stays in its original order.
+from importlib.util import spec_from_file_location
 import errno
 import logging
-import rpyc
-from rpyc.utils.authenticators import AuthenticationError
-from rpyc.utils.server import ThreadedServer
+import socket
+import sys
+import threading
+
+_CGI_BRIDGE_PACKAGE_FILES = {}
+
+
+class _BridgePackageFinder:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in _CGI_BRIDGE_PACKAGE_FILES:
+            return spec_from_file_location(fullname, _CGI_BRIDGE_PACKAGE_FILES[fullname])
+
+
+_bridge_finder = _BridgePackageFinder()
+sys.meta_path.insert(0, _bridge_finder)
+try:
+    import plumbum  # Load the top-level dependency while the finder is installed.
+    import rpyc
+    from rpyc.utils.authenticators import AuthenticationError
+    from rpyc.utils.server import ThreadedServer
+finally:
+    sys.meta_path.remove(_bridge_finder)
 
 
 def _server_logger(port, level=logging.WARNING):
