@@ -136,6 +136,15 @@ def test_workflow_help_matches_source_requirement():
     assert len(template['requires_binding'][0]['alternatives']) == 3
 
 
+
+def test_public_geometry_help_marks_explicit_intermediate_input():
+    specs, version = snapshot()
+    spec = specs["maya.scene.geometry.inspect"]
+    assert spec["inputs"]["allow_intermediate"]["default"] is False
+    assert "intermediate" in spec["outputs"]
+    assert scoped_templates(spec, version)[0]["arguments"]["call"]["params"]["allow_intermediate"] is False
+
+
 def test_task_recovery_options_are_discoverable_in_both_identity_branches():
     from cgi_pipeline.server.models import TaskQueryInput
 

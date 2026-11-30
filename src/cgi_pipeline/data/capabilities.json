@@ -7282,7 +7282,7 @@
       "scene_read": "Batch-reads explicit skinCluster weights, influences, locks and binding context for preflight and verification.",
       "scene_write": "Apply proportionally removes threshold weights, then fits only still-over-cap vertices and their bounded topology neighborhood. Threshold-only neighbors receive bounded edit-delta propagation without fitting. No primary edits means no smoothing. ng_proportional keeps its validated path. Both optionally detach exact zero relations and set requested maxInfluences/maintainMaxInfluences. Native writes use one undoable MPxCommand and bulk OpenMaya arrays, full or changed-component subsets; ordinary influence editing locks are restored. No joints are deleted and no scene is opened or saved.",
       "file_write": "DAIR apply can write numerical solver requests, results and logs in the managed solver workdir.",
-      "host_state_write": "dair_inspired may register the bundled Python weight-write command and run one hidden external numerical process using solver_runtime.json and the registered Notes brain runtime; Maya only uses its own NumPy and scene I/O, never imports external SciPy. Numeric request/result artifacts remain in a unique managed-workspace subfolder. ng_proportional requires already loaded ngSkinTools2. Selection is restored; no dependency installation, Maya restart or scene reopen."
+      "host_state_write": "dair_inspired may register the bundled Python weight-write command and run one hidden external numerical process using solver_runtime.json and the shared Brain Python runtime; Maya only uses its own NumPy and scene I/O, never imports external SciPy. Numeric request/result artifacts remain in a unique managed-workspace subfolder. ng_proportional requires already loaded ngSkinTools2. Selection is restored; no dependency installation, Maya restart or scene reopen."
     },
     "execution_modes": [
       "local",
@@ -8874,7 +8874,7 @@
   },
   {
     "api_id": "maya.rig.skin.query_weights",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "executor": "maya",
     "capability": "rigging.skin",
     "operation": "query",
@@ -10282,7 +10282,7 @@
   },
   {
     "api_id": "maya.scene.geometry.inspect",
-    "version": "1.2.4",
+    "version": "1.3.0",
     "executor": "maya",
     "capability": "scene.geometry",
     "operation": "inspect",
@@ -10325,6 +10325,11 @@
           "object"
         ]
       },
+      "allow_intermediate": {
+        "type": "boolean",
+        "default": false,
+        "description": "Allow an explicitly identified intermediate shape such as ShapeOrig. A transform still resolves only its evaluated output shape."
+      },
       "topology": {
         "type": "boolean",
         "default": false
@@ -10344,7 +10349,8 @@
     ],
     "idempotent": true,
     "outputs": {
-      "shape": "Exact evaluated shape path.",
+      "shape": "Exact geometry shape path.",
+      "intermediate": "Whether the returned data is from an intermediate shape.",
       "kind": "Native geometry type.",
       "space": "Requested point coordinate space.",
       "coordinate_unit": "centimeter; rational w is dimensionless.",
