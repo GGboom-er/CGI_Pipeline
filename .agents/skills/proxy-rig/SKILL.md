@@ -8,7 +8,7 @@ metadata:
   task_kind: workflow
   maintenance_owner: ../../../README.md
   output_contract:
-    must_include: [工作流运行行, 角色来源与会话范围, 适用步骤的处理或不适用依据, 分部决定与实际阅图依据, 实际文件与验证回执, 总耗时及可得分项和未知部分, 缺口及待验范围]
+    must_include: [工作流任务行与实际运行状态, 角色来源与会话范围, 适用步骤的处理或不适用依据, 分部决定与实际阅图依据, 实际文件与验证回执, 总耗时及可得分项和未知部分, 缺口及待验范围]
     must_not_include: [为制作新建或恢复任务, 制作中修改接口代码, 擅改正式源或无关场景, 按名字全删CGI组, 未核实保留理由即报清理完成, 自增权重总量预算或姿态验收, 可接受小问题扩大任务, 重发结果未知的写操作, 文字冒充代码修复或性能验收]
 ---
 
@@ -20,7 +20,7 @@ metadata:
 
 交付目标是全部正式 cache 输出都完成减面替换，旧 cache 模型全部从成品移除。所有角色的正式 cache 网格逐件进入减面评估，按实际几何链选择迁移方式。先核实并尝试迁移实时依赖，暂时沿用原编号时才保护必要点域并继续减其余范围。登记入口无法完成某件替换时，记录具体链路、已核方案和未完成项。最终仍依赖旧 cache 模型时，写明未达到清理目标，按交付门禁判定。
 
-第一次使用 CGI 前按工作流约定写 `工作流运行：代理绑定 <角色名>`。YSJ 使用 `project=ysj`、`workspace_project=ysj/proxyRig`；现有任务沿用实际绑定和返回的 `workspace_id`。制作、续做和返修的记录留在 CGI 工作区报告。接口缺陷归维护任务。成品与过程资料分开，正式交付按角色组织。成品名按 `AssetResolver.build_publish_path` 的项目、资产类别、资产名、`rig/proxyRig` 和独立版本确定；YSJ 角色格式为 `ysj_chr_<角色名>_rig_proxyRig_vNNN.ma`。托管成品使用同一文件名，HTML 和 JSON 报告使用相同文件主名。
+第一次使用 CGI 前用 `任务 | 工作流 · 代理绑定 · <角色名>` 标明本次工作，进度按 CGI 操作技能的实际派发状态说明。YSJ 使用 `project=ysj`、`workspace_project=ysj/proxyRig`；现有任务沿用实际绑定和返回的 `workspace_id`。制作、续做和返修的记录留在 CGI 工作区报告。接口缺陷归维护任务。成品与过程资料分开，正式交付按角色组织。成品名按 `AssetResolver.build_publish_path` 的项目、资产类别、资产名、`rig/proxyRig` 和独立版本确定；YSJ 角色格式为 `ysj_chr_<角色名>_rig_proxyRig_vNNN.ma`。托管成品使用同一文件名，HTML 和 JSON 报告使用相同文件主名。
 
 ## 八个阶段逐步执行与验收
 
