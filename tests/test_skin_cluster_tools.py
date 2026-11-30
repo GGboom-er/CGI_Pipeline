@@ -227,3 +227,46 @@ def test_new_contracts_are_valid_and_resolve_real_handlers(name):
     path = root / 'src/cgi_pipeline/capabilities/maya/rig/skin' / name / 'capability.yaml'
     spec = validate_spec(yaml.safe_load(path.read_text(encoding='utf8')), str(path))
     assert spec['handler'].startswith('cgi_pipeline.capabilities.maya.rig.skin.core:')
+
+
+def test_unsorted_native_weights_and_blend_keep_the_same_vertex_identity(monkeypatch):
+    from types import SimpleNamespace
+
+    from cgi_pipeline.capabilities.maya.rig.maya_clean_skinweights import undoable_weights
+    from cgi_pipeline.capabilities.maya.rig.skin import weights
+
+    cmds = MemoryCmds()
+    skin = MemorySkin(cmds)
+    # Read and write through the real adapter with Maya's ascending component order.
+    skin.component = lambda vertices: sorted(vertices)
+    skin.path = "|body|shape"
+    skin.fn = SimpleNamespace(
+        getWeights=lambda path, vertices: (cmds.weights[vertices].ravel(), len(cmds.names)),
+        getBlendWeights=lambda path, vertices: cmds.blend[vertices],
+    )
+    skin.read = SkinClusterTools.read.__get__(skin)
+    skin.write = SkinClusterTools.write.__get__(skin)
+    monkeypatch.setattr(weights, "resolve", lambda params, context: (cmds, skin))
+
+    sampled = weights.read({"vertices": [2, 0, 1], "data_format": "arrays"}, None)
+    assert sampled["vertex_indices"] == [2, 0, 1]
+    np.testing.assert_array_equal(sampled["weights"], cmds.weights[[2, 0, 1]])
+    np.testing.assert_array_equal(sampled["blend_weights"], cmds.blend[[2, 0, 1]])
+    rows = weights.read({"vertices": [2, 0, 1]}, None)["rows"]
+    assert rows[1] == {"vertex": 0, "weights": {"|Root_M": 1.}}
+    source_weights = cmds.weights.copy()
+    source_blend = cmds.blend.copy()
+
+    def native_write(records):
+        record, = records
+        ids = sorted(record["vertex_indices"])
+        np.testing.assert_array_equal(record["before"].reshape(2, 2), source_weights[ids])
+        np.testing.assert_array_equal(record["before_blend"], source_blend[ids])
+        cmds.weights[ids] = record["after"].reshape(2, 2)
+        cmds.blend[ids] = record["after_blend"]
+
+    monkeypatch.setattr(undoable_weights, "write_weights", native_write)
+    proof = skin.set_weights([2, 0], [[.4, .6], [.7, .3]], blend_weights=[.8, .2])
+    assert proof == {"max_weight_error": 0., "max_blend_error": 0.}
+    np.testing.assert_array_equal(cmds.weights, [[.7, .3], [.25, .75], [.4, .6]])
+    np.testing.assert_array_equal(cmds.blend, [.2, .4, .8])

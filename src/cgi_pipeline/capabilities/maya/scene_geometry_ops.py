@@ -11,7 +11,7 @@ from .scene_data import load_arrays, save_arrays
 from .scene_transaction import mutate
 
 
-def _shape(cmds, node):
+def _shape(cmds, node, *, allow_intermediate=False):
     path = _long(cmds, node)
     if cmds.nodeType(path) in {"transform", "joint"}:
         candidates = cmds.listRelatives(path, shapes=True, noIntermediate=True, fullPath=True) or []
@@ -21,15 +21,16 @@ def _shape(cmds, node):
         path = candidates[0]
     if cmds.nodeType(path) not in {"mesh", "nurbsCurve", "nurbsSurface"}:
         raise ValueError("Geometry must be a mesh, NURBS curve, or NURBS surface")
-    if cmds.getAttr(path + ".intermediateObject"):
-        raise ValueError("Intermediate geometry must not be mistaken for evaluated output geometry")
+    if cmds.getAttr(path + ".intermediateObject") and not allow_intermediate:
+        raise ValueError("Intermediate shape requires an explicit shape path and allow_intermediate=true")
     return path
 
 
 def inspect(params, context):
     def run():
         import maya.api.OpenMaya as om
-        cmds = _cmds(context); shape = _shape(cmds, params["node"])
+        cmds = _cmds(context)
+        shape = _shape(cmds, params["node"], allow_intermediate=params.get("allow_intermediate", False))
         selected = om.MSelectionList(); selected.add(shape); path = selected.getDagPath(0)
         kind = cmds.nodeType(shape)
         space_name = params.get("space", "world")
@@ -72,6 +73,7 @@ def inspect(params, context):
         if not np.isfinite(data["points"]).all():
             raise RuntimeError("Geometry returned nonfinite points")
         result = {"shape": shape, "kind": kind, "space": space_name,
+                  "intermediate": bool(cmds.getAttr(shape + ".intermediateObject")),
                   "coordinate_unit": "centimeter", "truncated": False, **summary}
         if params.get("output_path"):
             result["data_path"] = save_arrays(params["output_path"], data)

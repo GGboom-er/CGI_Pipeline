@@ -38,16 +38,24 @@ class WorkspaceInput(BaseModel):
     scene_action: Literal['continue', 'open'] = Field(default='continue', description="continue reuses the live scene without staging/opening/replaying APIs. open explicitly initializes/replaces the background scene from source_path (empty means new scene). Lost scenes require explicit open.")
 
 
+def task_query_schema(schema):
+    # Include the common options in each branch for clients that render oneOf
+    # without merging the outer properties.
+    properties = schema["properties"]
+    options = {name: properties[name] for name in ("detail", "wait_sec")}
+    schema["oneOf"] = [
+        {"required": [key], "properties": {**options, key: {"type": "string"}, other: {"type": "null"}}}
+        for key, other in (("task_id", "operation_key"), ("operation_key", "task_id"))
+    ]
+
+
 class TaskQueryInput(BaseModel):
     """Recover one previously submitted CGI task."""
 
     model_config = ConfigDict(
         str_strip_whitespace=True,
         extra="forbid",
-        json_schema_extra={"oneOf": [
-            {"required": ["task_id"], "properties": {"task_id": {"type": "string"}, "operation_key": {"type": "null"}}},
-            {"required": ["operation_key"], "properties": {"task_id": {"type": "null"}, "operation_key": {"type": "string"}}},
-        ]},
+        json_schema_extra=task_query_schema,
     )
     task_id: str | None = Field(default=None, min_length=1, description="Original CGI task id. Supply exactly one of task_id or operation_key.")
     operation_key: str | None = Field(

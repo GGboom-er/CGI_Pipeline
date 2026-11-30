@@ -1,5 +1,5 @@
 api_id: maya.rig.skin.query_weights
-version: 1.2.0
+version: 1.2.1
 executor: maya
 capability: rigging.skin
 operation: query

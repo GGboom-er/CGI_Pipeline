@@ -58,21 +58,33 @@ async def selected(session_id, host=None, *, stopping=False, observing=False):
                                     observing=observing, require_binding=not observing)
 
 
-async def submit(api_id, values, *, binding=None, row=None, version=None, detail=True, operation_key=None):
+class WorkspaceConflict(ApiContractError):
+    code = "SESSION_TARGET_CONFLICT"
+
+
+def workspace_fields(binding, row):
     fields = binding.model_dump() if binding else {}
     if row and row.get('project'):
         if binding and (binding.workspace_id not in (None, row['workspace_id']) or
                         binding.workspace_project not in (None, row['project']) or
                         binding.business_task_id not in (None, row['workspace_id'])):
-            return blocked('请求的工作区与宿主选定的会话不一致。', 'SESSION_TARGET_CONFLICT')
+            raise WorkspaceConflict('请求的工作区与宿主选定的会话不一致。')
         fields.update(workspace_project=row['project'], workspace_id=row['workspace_id'])
         shared, trusted = shared_selection()
         if shared and trusted:
             if binding and 'project' in binding.model_fields_set and binding.project != trusted.project:
-                return blocked('请求项目与宿主选定的项目不一致。', 'SESSION_TARGET_CONFLICT')
+                raise WorkspaceConflict('请求项目与宿主选定的项目不一致。')
             fields['project'] = trusted.project
         elif not binding:
             fields['project'] = row['project']
+    return fields
+
+
+async def submit(api_id, values, *, binding=None, row=None, version=None, detail=True, operation_key=None):
+    try:
+        fields = workspace_fields(binding, row)
+    except WorkspaceConflict as exc:
+        return blocked(exc, exc.code)
     foreground = row and (row['kind'] != 'resident' or row['host'] == 'ue')
     if foreground and not row.get('port'):
         return blocked('This session has no verified live bridge', 'SESSION_UNAVAILABLE')
@@ -309,7 +321,7 @@ async def reconcile_session(session_id: str) -> dict:
 
 async def edit_scene(session_id: str, calls: list[Call] = Field(min_length=1, max_length=MAX_BATCH_CALLS),
                      stop_on_error: bool = True, expected_catalog_version: str | None = None,
-                     detail: bool = False) -> dict:
+                     detail: bool = False, workspace: Workspace | None = None) -> dict:
     try:
         validated = [checked('edit_scene', call, expected_catalog_version) for call in calls]
         host = validated[0][0]['executor']
@@ -320,21 +332,26 @@ async def edit_scene(session_id: str, calls: list[Call] = Field(min_length=1, ma
         return rejected(exc)
     version = validated[0][2]
     if len(calls) == 1:
-        return await submit(calls[0].api_id, validated[0][1], row=row, version=version, detail=detail)
+        return await submit(calls[0].api_id, validated[0][1], row=row, binding=workspace,
+                            version=version, detail=detail)
+    try:
+        fields = workspace_fields(workspace, row)
+    except WorkspaceConflict as exc:
+        return rejected(exc)
     foreground = row['kind'] != 'resident' or host == 'ue'
     if foreground and host != 'maya':
         return blocked('Native foreground batches are currently supported only by Maya', 'BATCH_FOREGROUND_UNSUPPORTED')
     model = ExecuteBatchInput(calls=[{'api_id': spec['api_id'], 'params': values} for spec, values, _ in validated],
                               execution_mode='foreground' if foreground else 'background',
                               foreground_port=row.get('port') if foreground else None, atomic=stop_on_error,
-                              project=row.get('project', 'default'), workspace_id=row.get('workspace_id'),
-                              expected_catalog_version=version, detail=detail)
+                              expected_catalog_version=version, detail=detail, **fields)
     model._session_ref = row
     return await execute_batch_tool(model)
 
 
 async def run_script(session_id: str, code: str, description: str = '', detail: bool = False,
-                     timeout_seconds: float | None = None, expected_catalog_version: str | None = None) -> dict:
+                     timeout_seconds: float | None = None, expected_catalog_version: str | None = None,
+                     workspace: Workspace | None = None) -> dict:
     try:
         row = await selected(session_id)
         api_id = {'maya': 'maya.asset.exec_code', 'blender': 'blender.asset.blender_exec_code',
@@ -347,7 +364,7 @@ async def run_script(session_id: str, code: str, description: str = '', detail: 
         _, values, version = checked('run_script', Call(api_id=api_id, params=values), expected_catalog_version)
     except (ApiContractError, OSError) as exc:
         return rejected(exc)
-    result = await submit(api_id, values, row=row, version=version, detail=detail)
+    result = await submit(api_id, values, row=row, binding=workspace, version=version, detail=detail)
     receipt = result.get('detail') or result.get('receipt') or result
     output = receipt.get('output', {}) if isinstance(receipt, dict) else {}
     accepted = output.get('result')

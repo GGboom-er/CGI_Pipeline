@@ -134,3 +134,55 @@ def test_workflow_help_matches_source_requirement():
     template = info['mcp_call_template']
     assert template['tool'] == 'run_workflow'
     assert len(template['requires_binding'][0]['alternatives']) == 3
+
+
+def test_task_recovery_options_are_discoverable_in_both_identity_branches():
+    from cgi_pipeline.server.models import TaskQueryInput
+
+    async def scenario():
+        async with Client(make_server()) as client:
+            schema = next(t.inputSchema for t in await client.list_tools() if t.name == "get_task_result")
+            # Validate the published schema, then verify what a oneOf-only client sees.
+            for identity in ({"task_id": "api-fixture"}, {"operation_key": "cgi-fixturea"}):
+                jsonschema.validate({"params": {**identity, "detail": True, "wait_sec": 0}}, schema)
+                assert TaskQueryInput.model_validate({**identity, "detail": True, "wait_sec": 0}).detail
+            params = schema["properties"]["params"]
+            if "$ref" in params:
+                params = schema["$defs"][params["$ref"].split("/")[-1]]
+            assert len(params["oneOf"]) == 2
+            assert all({"detail", "wait_sec"} <= branch["properties"].keys() for branch in params["oneOf"])
+
+    asyncio.run(scenario())
+
+
+def test_scene_script_and_single_and_batch_edits_preserve_workspace(monkeypatch):
+    submitted = []
+    external = {"host": "maya", "kind": "external", "port": 7001}
+
+    async def selected(*args, **kwargs):
+        return external
+
+    async def collect(model):
+        submitted.append(model)
+        return {"status": "SUCCESS"}
+
+    monkeypatch.setattr(tools_scoped, "selected", selected)
+    monkeypatch.setattr(tools_scoped, "execute_api_tool", collect)
+    monkeypatch.setattr(tools_scoped, "execute_batch_tool", collect)
+    workspace = tools_scoped.Workspace(project="ysj", business_task_id="P049", asset_name="sunWuKong")
+    call = tools_scoped.Call(api_id="maya.scene.nodes.create", params={"items": []})
+    asyncio.run(tools_scoped.run_script("external", "result = {}", workspace=workspace))
+    asyncio.run(tools_scoped.edit_scene("external", [call], workspace=workspace))
+    asyncio.run(tools_scoped.edit_scene("external", [call, call], workspace=workspace))
+    assert len(submitted) == 3
+    for model in submitted:
+        assert (model.project, model.business_task_id, model.asset_name) == ("ysj", "P049", "sunWuKong")
+
+    external.update(project="ysj/current", workspace_id="P050")
+    for submit in (
+        tools_scoped.run_script("external", "result = {}", workspace=workspace),
+        tools_scoped.edit_scene("external", [call, call], workspace=workspace),
+    ):
+        result = asyncio.run(submit)
+        assert result["error_code"] == "SESSION_TARGET_CONFLICT" and result["dispatched"] is False
+    assert len(submitted) == 3

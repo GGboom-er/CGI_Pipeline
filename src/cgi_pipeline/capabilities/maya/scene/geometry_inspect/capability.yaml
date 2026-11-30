@@ -1,5 +1,5 @@
 api_id: maya.scene.geometry.inspect
-version: 1.2.4
+version: 1.3.0
 executor: maya
 capability: scene.geometry
 operation: inspect
@@ -33,6 +33,11 @@ inputs:
     choices:
     - world
     - object
+  allow_intermediate:
+    type: boolean
+    default: false
+    description: Allow an explicitly identified intermediate shape such as ShapeOrig.
+      A transform still resolves only its evaluated output shape.
   topology:
     type: boolean
     default: false
@@ -48,7 +53,8 @@ preconditions:
   output artifacts.
 idempotent: true
 outputs:
-  shape: Exact evaluated shape path.
+  shape: Exact geometry shape path.
+  intermediate: Whether the returned data is from an intermediate shape.
   kind: Native geometry type.
   space: Requested point coordinate space.
   coordinate_unit: centimeter; rational w is dimensionless.

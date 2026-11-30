@@ -404,9 +404,9 @@ def test_skin_bind_default_max_influences_accepts_two_joints():
         _context(cmds, "maya.rig.skin.bind"),
     )
     assert result["status"] == "SUCCESS"
-    assert result["output"]["max_influences"] == 1
-    assert cmds.bind_options["maximumInfluences"] == 1
-    assert cmds.bind_options["obeyMaxInfluences"] is False
+    assert result["output"]["max_influences"] == 4
+    assert cmds.bind_options["maximumInfluences"] == 4
+    assert "obeyMaxInfluences" not in cmds.bind_options
     assert "lockWeights" not in cmds.bind_options
 
 

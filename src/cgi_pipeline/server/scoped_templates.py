@@ -58,6 +58,8 @@ def scoped_templates(spec, version):
                 args['workspace'] = {key: field(['workspace', key], {'type': 'string', 'required': True,
                                     'description': 'Bound maintenance workspace identity'})
                                     for key in ('workspace_id', 'business_task_id', 'workspace_project')}
+            if name in ('edit_scene', 'run_script'):
+                args['workspace'] = None
             if name == 'recover_relocation':
                 values['original_task_id'] = field([*path, 'original_task_id'], {'type': 'string', 'required': True})
             args['expected_catalog_version'] = version

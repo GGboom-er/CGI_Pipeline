@@ -125,12 +125,17 @@ class SkinClusterTools:
 
     def read(self, vertices):
         self.refresh()
-        component = self.component(vertices)
+        native_vertices = sorted(vertices)
+        component = self.component(native_vertices)
         values, width = self.fn.getWeights(self.path, component)
         if width != len(self.influences):
             raise RuntimeError("Native influence count changed")
         weights = np.asarray(values, dtype=np.float64).reshape((len(vertices), width)).copy()
         blend = np.asarray(self.fn.getBlendWeights(self.path, component), dtype=np.float64).copy()
+        if native_vertices != list(vertices):
+            positions = {vertex: index for index, vertex in enumerate(native_vertices)}
+            order = [positions[vertex] for vertex in vertices]
+            return weights[order], blend[order]
         return weights, blend
 
     def write(self, vertices, before, after, before_blend, after_blend):
@@ -139,9 +144,17 @@ class SkinClusterTools:
             if self.cmds.objExists(name + ".liw") and self.cmds.getAttr(name + ".liw"):
                 if np.any(before[:, column] != after[:, column]):
                     raise ValueError(f"Requested weights change a locked influence: {name}")
+        # Maya orders a single-indexed component by vertex ID. Keep the write
+        # and both undo snapshots in that same order.
+        native_vertices = sorted(vertices)
+        if native_vertices != list(vertices):
+            positions = {vertex: index for index, vertex in enumerate(vertices)}
+            order = [positions[vertex] for vertex in native_vertices]
+            before, after = before[order], after[order]
+            before_blend, after_blend = before_blend[order], after_blend[order]
         write_weights([{"name": self.cluster, "uuid": self.uuid,
                         "influence_uuids": self.influence_uuids,
-                        "vertex_indices": list(vertices), "count": len(vertices),
+                        "vertex_indices": native_vertices, "count": len(vertices),
                         "before": before.ravel(), "after": after.ravel(),
                         "before_blend": before_blend, "after_blend": after_blend}])
 
