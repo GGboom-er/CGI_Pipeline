@@ -445,7 +445,7 @@ function Resolve-PythonPath {
 
     $canonical = $RegisteredPython
     if (-not (Test-Path -LiteralPath $canonical -PathType Leaf)) {
-        throw "Canonical CGI Python not found: $canonical. Run bin\setup.bat first."
+        throw "Canonical CGI Python not found: $canonical. See DEPLOYMENT.md for the Brain Python runtime."
     }
     $canonical = (Resolve-Path -LiteralPath $canonical).Path
     if ($PythonPath) {

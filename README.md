@@ -2,7 +2,7 @@
 
 CGI Pipeline 通过 FastMCP 入口连接 Maya、Blender、UE 并执行 API 和工作流。常驻场景的操作按运行实例串行，独立目标可以并行。
 
-[现有 API 分工、调用示例与逐项审核](docs/api_scope_review.md)
+[现行运行时契约、API 和工作流入口](docs/architecture/pipeline_runtime_contract_v1.md)
 
 ## 调用层级
 

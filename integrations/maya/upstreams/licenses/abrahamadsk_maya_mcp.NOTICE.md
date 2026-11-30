@@ -3,7 +3,7 @@
 ## maya-mcp
 
 Copyright (c) 2026 Abraham Borbujo
-Licensed under the MIT License — see [LICENSE](LICENSE).
+Licensed under the MIT License — see [LICENSE](abrahamadsk_maya_mcp.LICENSE).
 
 ---
 
