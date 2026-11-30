@@ -9,7 +9,7 @@ import uuid
 
 from filelock import FileLock
 from cgi_pipeline.paths import REPOSITORY_ROOT
-from cgi_pipeline.hosts.runtime import host_runtime
+from cgi_pipeline.hosts.runtime import dcc_environment, host_runtime
 from cgi_pipeline.hosts.managed_process import ManagedProcess
 from cgi_pipeline.hosts.ue import foreground_client as bridge
 from cgi_pipeline.core.path_guard import is_protected_path
@@ -48,7 +48,8 @@ class UnrealWorker(ManagedProcess):
         with lock:
             if any(Path(r['project_path']).resolve() == self.project for r in bridge._running_unreal_processes()):
                 raise ValueError('This project already has an editor; select its existing bridge or another copy')
-            env = dict(os.environ, TEMP=str(self.runtime.root / 'temp' / 'ue'))
+            env = dcc_environment()
+            env['TEMP'] = str(self.runtime.root / 'temp' / 'ue')
             self.spawn([str(exe), str(self.project), '-unattended', '-nosplash', '-RenderOffscreen',
                         '-nullrhi', '-nosound', '-stdout', '-FullStdOutLogOutput', '-UTF8Output'],
                        env, self.runtime.root / 'logs')

@@ -95,6 +95,23 @@ def test_machine_identity_and_strict_native_preflight(deployment, monkeypatch):
     assert manager.preflight(deployment, release, manifest, settings)["status"] == "PREFLIGHT_OK"
 
 
+def test_brain_python_and_service_packages_are_selected_together(deployment):
+    deployment.brain_python.parent.mkdir(parents=True)
+    deployment.brain_python.touch()
+    settings = deployment.settings()
+    assert settings['python'] == deployment.brain_python.resolve()
+    env = manager.environment(deployment, deployment.releases / 'candidate', settings)
+    assert env['CGI_SERVICE_PACKAGE_ROOT'] == str(deployment.service_packages)
+    assert env['PYTHONPATH'].split(os.pathsep)[0] == str(deployment.service_packages)
+
+    legacy = deployment.root / 'legacy-python.exe'
+    legacy.touch()
+    manager.write_json(deployment.profile, {'python': str(legacy)})
+    env = manager.environment(deployment, deployment.releases / 'candidate', deployment.settings())
+    assert 'CGI_SERVICE_PACKAGE_ROOT' not in env
+    assert str(deployment.service_packages) not in env['PYTHONPATH'].split(os.pathsep)
+
+
 def test_activate_and_rollback_refuse_unresolved_process_ownership(deployment, monkeypatch):
     first = deployment.build(preview=False)["version"]
     (manager.SOURCE / "src/cgi_pipeline/__init__.py").write_text("version = 2\n")

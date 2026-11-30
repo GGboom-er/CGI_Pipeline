@@ -432,11 +432,11 @@ function Get-ServiceState {
 }
 
 function Resolve-PythonPath {
-    function Test-Python311 {
+    function Test-SupportedPython {
         param([string]$Candidate)
         try {
             $version = (& $Candidate -s -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>$null).Trim()
-            return $version -eq "3.11"
+            return $version -in @("3.12", "3.11")
         }
         catch {
             return $false
@@ -454,8 +454,8 @@ function Resolve-PythonPath {
             throw "CGI Pipeline uses one canonical Python only: $canonical"
         }
     }
-    if (-not (Test-Python311 $canonical)) {
-        throw "Canonical CGI Python must be 3.11: $canonical"
+    if (-not (Test-SupportedPython $canonical)) {
+        throw "CGI requires Brain Python 3.12 or the Python 3.11 rollback interpreter: $canonical"
     }
     return $canonical
 }

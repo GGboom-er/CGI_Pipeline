@@ -1,6 +1,5 @@
 {
-  "runtime_owner": "S:/GGbommer/scripts/Notes/ai/scripts/brain_python.ps1",
-  "python_executable": "S:/GGbommer/scripts/.conda_envs/brain/python.exe",
-  "native_bin": "S:/GGbommer/scripts/.conda_envs/brain/Library/bin",
+  "python_executable": "../python312/python.exe",
+  "packages": "service_packages",
   "timeout_seconds": 1800
 }

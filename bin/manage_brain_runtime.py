@@ -22,6 +22,7 @@ SOURCE = Path(__file__).resolve().parents[1]
 SOURCE_LOCATION = Path("tools/pipeline/cgi/cgiPipeline")
 RUNTIME_LOCATION = Path("system/runtime/cgi")
 MACHINE_PROFILE_LOCATION = Path("system/local/cgi_runtime_machine.json")
+BRAIN_PYTHON_LOCATION = Path("system/runtime/python312/python.exe")
 PATH_FIELDS = ("python", "powershell", "mayapy", "blender", "ue_editor", "redis_server", "redis_config")
 SETTINGS = {*PATH_FIELDS, "redis_url", "redis_result_url", "port", "default_project"}
 SERVICE_ACTIONS = ("start", "status", "stop", "restart")
@@ -117,16 +118,18 @@ def checked_redis_url(value, key):
 
 class Deployment:
     def __init__(self, brain, profile=None):
+        self.brain_python = brain / BRAIN_PYTHON_LOCATION
         self.root = brain / RUNTIME_LOCATION
         self.directory = self.root / "deployment"
         self.releases = self.directory / "releases"
         self.active = self.directory / "active.json"
         self.dependencies = self.root / "dependencies"
+        self.service_packages = self.root / "service_packages"
         self.explicit_profile = profile is not None
         self.profile = profile or brain / MACHINE_PROFILE_LOCATION
         self.runtime = self.root / "runtime"
         self.logs = self.root / "logs"
-        for path in (self.root, self.directory, self.releases, self.dependencies, self.runtime,
+        for path in (self.root, self.directory, self.releases, self.dependencies, self.service_packages, self.runtime,
                      self.runtime / "slots", self.logs, self.logs / "service_commands"):
             local_destination(path)
 
@@ -137,7 +140,8 @@ class Deployment:
         if not profile.keys() <= SETTINGS:
             raise ValueError("CGI 本机配置包含未知字段。")
         result = {field: optional_file(profile.get(field), field) for field in PATH_FIELDS}
-        result["python"] = result["python"] or (Path(sys.executable).resolve() if sys.version_info[:2] == (3, 11) else None)
+        if result["python"] is None and self.brain_python.is_file():
+            result["python"] = self.brain_python.resolve()
         result["powershell"] = result["powershell"] or find_powershell()
         if result["mayapy"] is None:
             installed = Path(os.environ.get("ProgramFiles") or r"C:\Program Files") / "Autodesk/Maya2025/bin/mayapy.exe"
@@ -198,10 +202,16 @@ def run_json(command, env, timeout=300):
 def environment(deployment, release, settings):
     env = dict(os.environ)
     env.pop("PSModulePath", None)
+    env.pop("PYTHONHOME", None)
+    env.pop("CGI_SERVICE_PACKAGE_ROOT", None)
+    python_paths = [deployment.dependencies, release / "src"]
+    if settings["python"] == deployment.brain_python.resolve():
+        env["CGI_SERVICE_PACKAGE_ROOT"] = str(deployment.service_packages)
+        python_paths.insert(0, deployment.service_packages)
     env.update(CGI_DATA_ROOT=str(deployment.root), PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1",
                PYTHONUTF8="1", PYTHONIOENCODING="utf-8", DEFAULT_PROJECT=settings["default_project"],
                CGI_RUNTIME_POOL_ROOT=str(deployment.root / "runtime/slots"),
-               PYTHONPATH=os.pathsep.join(map(str, (deployment.dependencies, release / "src"))))
+               PYTHONPATH=os.pathsep.join(map(str, python_paths)))
     for field, key in (("mayapy", "MAYAPY_PATH"), ("blender", "BLENDER_PATH"), ("ue_editor", "UE_EDITOR_PATH"),
                        ("redis_server", "REDIS_SERVER_PATH"), ("redis_config", "REDIS_CONFIG_PATH"),
                        ("redis_url", "REDIS_URL"), ("redis_result_url", "REDIS_RESULT_URL")):
@@ -216,24 +226,36 @@ def preflight(deployment, release, manifest, settings):
     if not settings["mayapy"]:
         raise ValueError("未找到 Maya 原生 mayapy，冷启动预检未通过。")
     if not settings["python"] or not settings["powershell"]:
-        raise ValueError("须配置 CGI Python 3.11 和 PowerShell 7。")
+        raise ValueError("须配置 Brain Python 和 PowerShell 7。")
     env = environment(deployment, release, settings)
     # Match the HTTP interpreter's declared dependencies while excluding the caller's cwd.
     host = run_json([str(settings["python"]), "-P", "-s", "-B", "-c",
                      "import json,sys,celery,fastmcp,redis; print(json.dumps(list(sys.version_info[:2])))"], env)
-    if host != [3, 11]:
-        raise ValueError("CGI 服务解释器须为 Python 3.11。")
+    if host not in ([3, 11], [3, 12]):
+        raise ValueError("CGI 服务解释器须为 Brain Python 3.12 或回退用 Python 3.11。")
+    solver = None
+    if env.get("CGI_SERVICE_PACKAGE_ROOT"):
+        if host != [3, 12] or not deployment.service_packages.is_dir():
+            raise ValueError("Brain Python 3.12 的 CGI 服务依赖尚未就绪。")
+        worker = release / "src/cgi_pipeline/capabilities/maya/rig/maya_clean_skinweights/dair_worker.py"
+        solver = run_json([str(settings["python"]), "-I", "-B", str(worker), "--packages",
+                           str(deployment.service_packages), "--probe"], env)
+        if Path(solver["python_executable"]).resolve() != settings["python"]:
+            raise RuntimeError("蒙皮求解器预检使用了其他 Python。")
     native = run_json([str(settings["mayapy"]), "-I", "-B", str(release / "bin/verify_maya_native_preflight.py"),
                        str(release)], env)
     if (not isinstance(native, dict) or native.get("status") != "PASS" or native.get("release") != str(release)
             or native.get("data_root") != str(deployment.root) or native.get("dependency_root") != str(deployment.dependencies)):
         raise RuntimeError("Maya 原生预检未回报本次冻结包的 PASS。")
-    return {"status": "PREFLIGHT_OK", "release": release.name, "file_count": len(manifest["files"]), "maya_native": native}
+    result = {"status": "PREFLIGHT_OK", "release": release.name, "file_count": len(manifest["files"]), "maya_native": native}
+    if solver is not None:
+        result["numeric_solver"] = solver
+    return result
 
 
 def service(deployment, release, settings, action):
     if not settings["python"] or not settings["powershell"]:
-        raise ValueError("须配置 CGI Python 3.11 和 PowerShell 7。")
+        raise ValueError("须配置 Brain Python 和 PowerShell 7。")
     for path in (deployment.runtime, deployment.runtime / "slots", deployment.logs):
         local_destination(path)
     port = settings["port"]

@@ -40,6 +40,18 @@ def test_legacy_namespace_changes_no_environment_or_directories(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize('host', ['maya', 'blender'])
+def test_service_wheels_do_not_enter_dcc_environment(tmp_path, host):
+    service_packages = str(tmp_path / 'cgi' / 'service_packages')
+    host_dependencies = str(tmp_path / 'cgi' / 'dependencies')
+    original = {'CGI_SERVICE_PACKAGE_ROOT': service_packages,
+                'PYTHONPATH': os.pathsep.join((service_packages, host_dependencies))}
+    child = build_host_env(host, tmp_path, original)
+    assert child['PYTHONPATH'] == host_dependencies
+    assert 'CGI_SERVICE_PACKAGE_ROOT' not in child
+    assert original['CGI_SERVICE_PACKAGE_ROOT'] == service_packages
+
+
 def test_helper_import_needs_only_host_standard_library(monkeypatch):
     original_import = builtins.__import__
     def host_import(name, *args, **kwargs):
@@ -67,7 +79,7 @@ def test_maya_isolated_trust_is_explicit_and_reuses_only_approved_package(tmp_pa
     repository = tmp_path / 'Tools/_managed/cgi_pipeline'
     guard = repository / 'deploy/maya/isolated_security.py'
     guard.parent.mkdir(parents=True)
-    guard.write_bytes((REPOSITORY_ROOT / 'deploy/maya/isolated_security.py').read_bytes())
+    guard.write_bytes((SOURCE_ROOT.parent / 'deploy/maya/isolated_security.py').read_bytes())
 
     approved = tmp_path / 'perseus/plug-ins/win64/2025'
     approved.mkdir(parents=True)

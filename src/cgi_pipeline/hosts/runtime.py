@@ -76,12 +76,25 @@ def _shared_profile_paths(env: dict, host: str) -> None:
             env[system] = _append_paths(env.get(system, ''), additions)
 
 
+def dcc_environment(environ: Mapping[str, str] | None = None) -> dict:
+    """Keep service wheels out of the DCC's bundled interpreter."""
+    env = dict(os.environ if environ is None else environ)
+    service_packages = env.pop('CGI_SERVICE_PACKAGE_ROOT', None)
+    if service_packages:
+        service_packages = os.path.normcase(os.path.normpath(service_packages))
+        paths = env.get('PYTHONPATH', '').split(os.pathsep)
+        env['PYTHONPATH'] = os.pathsep.join(
+            path for path in paths if path and os.path.normcase(os.path.normpath(path)) != service_packages
+        )
+    return env
+
+
 def build_host_env(host: str, repository_root: str | Path,
                    environ: Mapping[str, str] | None = None) -> dict:
     """Build a new child environment and prepare only its writable slot folders."""
     if host not in ('maya', 'blender'):
         raise ValueError(f'Unsupported isolated host: {host}')
-    env = dict(os.environ if environ is None else environ)
+    env = dcc_environment(environ)
     runtime = host_runtime(repository_root, env)
     if not runtime.enabled:
         return env

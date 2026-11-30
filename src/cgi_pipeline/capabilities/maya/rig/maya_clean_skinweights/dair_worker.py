@@ -26,12 +26,15 @@ def _dependencies():
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--packages", type=Path)
     parser.add_argument("--probe", action="store_true")
     parser.add_argument("--request")
     parser.add_argument("--serve", action="store_true")
     args = parser.parse_args()
-    # Isolated (-I) Python receives only this owner source root, never a host's
-    # sys.path or site-packages. cgi_pipeline package __init__ has no DCC imports.
+    if args.packages is not None:
+        if not args.packages.is_absolute() or not args.packages.is_dir():
+            parser.error("--packages must point to the installed CGI service packages")
+        sys.path.insert(0, str(args.packages))
     sys.path.insert(0, str(Path(__file__).resolve().parents[5]))
     dependencies = _dependencies()
     if args.probe:

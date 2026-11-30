@@ -4,9 +4,15 @@
 
 把本独立仓检出到 `<Brain>/tools/pipeline/cgi/cgiPipeline`。本机运行数据使用 `<Brain>/system/runtime/cgi`。仓内的 `bin/manage_brain_runtime.py` 管理该位置下 `deployment/releases`、`deployment/active.json` 和登录启动回执。服务使用现有受管 HTTP 启停和 PID 身份校验。
 
-1. 按本仓 [Python 依赖声明](environment.yml) 准备目标机的 CGI Python 3.11 环境，并准备 PowerShell 7、Maya 2025 和 Redis。使用 `<Brain>/system/runtime/cgi/dependencies` 存放 Maya 自带 Python 的补充依赖，包含当前已验的 `beartype` 与 `filelock 3.29.0`。需要 Blender 或 Unreal 时，在本机安装程序和对应桥接或插件。
-2. 参考 [本机配置样例](bin/runtime-machine.example.json)，在目标机创建 `<Brain>/system/local/cgi_runtime_machine.json`。配置已安装的解释器、Redis 二进制及配置和 DCC 程序的绝对路径。留空的 Python 使用当前 3.11 解释器，PowerShell 和 Maya 使用发现结果。Redis 凭据由本机进程环境提供。若连接已有 Redis，使用目标机自己的服务和数据库。使用旧配置或隔离配置时，可显式传 `--machine-config <配置文件绝对路径>`，也可用 `--profile`。
-3. 用本机 CGI Python 从本仓执行以下入口。标准检出位置可省略 `--brain-root`，也可显式传入。每个动作输出 JSON 回执。
+1. 使用 Brain 随附的 `<Brain>/system/runtime/python312/python.exe`，并准备 PowerShell 7、Maya 2025 和 Redis。用同一解释器按 [Windows 3.12 依赖锁](bin/service-requirements-win-py312.txt) 安装到 `<Brain>/system/runtime/cgi/service_packages`，例如：
+
+   ```text
+   <Brain>/system/runtime/python312/python.exe -I -B -m pip install --require-hashes --only-binary=:all: --target <Brain>/system/runtime/cgi/service_packages -r bin/service-requirements-win-py312.txt
+   ```
+
+   该目录供 CGI 服务、Worker 和数值求解进程使用。使用 `<Brain>/system/runtime/cgi/dependencies` 存放 Maya 自带 Python 的补充依赖，包含当前已验的 `beartype` 与 `filelock 3.29.0`。需要 Blender 或 Unreal 时，在本机安装程序和对应桥接或插件。
+2. 参考 [本机配置样例](bin/runtime-machine.example.json)，在目标机创建 `<Brain>/system/local/cgi_runtime_machine.json`。配置已安装的解释器、Redis 二进制及配置和 DCC 程序的绝对路径。留空的 Python 使用本 Brain 附带的 3.12 解释器，PowerShell 和 Maya 使用发现结果。Redis 凭据由本机进程环境提供。若连接已有 Redis，使用目标机自己的服务和数据库。使用旧配置或隔离配置时，可显式传 `--machine-config <配置文件绝对路径>`，也可用 `--profile`。
+3. 用 Brain Python 从本仓执行以下入口。标准检出位置可省略 `--brain-root`，也可显式传入。每个动作输出 JSON 回执。
 
    ```text
    <python.exe> -B bin/manage_brain_runtime.py preview
@@ -18,7 +24,7 @@
    ```
 
    `prepare` 只生成封存包，省略本机 `.env`。同一数据根和依赖根仍有运行进程时保留现场，等按既有方式排空再切换。启用前须收到原生 `maya_native.status=PASS`。解释器缺失、依赖不在本机发布声明中或冻结包被改动时，预检失败。
-4. 在 Codex 注册 `cgi_pipeline`，地址使用 `activate` 回执的 loopback URL。将 CGI 的 `cgi-pipeline-operator` 和 `proxy-rig` 两个技能入口链接到本仓 `.agents/skills`。换机时重新建立本机链接和 Codex 连接。登录启动用已验证的 CGI Python 执行本仓脚本的绝对路径，参数 `start --startup --quiet --attempts 4 --retry-delay 60`。计划任务归目标机的当前用户。默认启动没有登录重试。
+4. 在 Codex 注册 `cgi_pipeline`，地址使用 `activate` 回执的 loopback URL。将 CGI 的 `cgi-pipeline-operator` 和 `proxy-rig` 两个技能入口链接到本仓 `.agents/skills`。换机时重新建立本机链接和 Codex 连接。登录启动用 Brain 的 `pythonw.exe` 执行本仓脚本的绝对路径，参数 `start --startup --quiet --attempts 4 --retry-delay 60`。计划任务归目标机的当前用户。默认启动没有登录重试。
 
 更新和回退都沿当前部署的端口及数据根。先用 `stop` 排空并停止受管 HTTP。若共享 Worker 或驻留工作区仍有所有权，沿其原入口完成排空及现场核查。确认冷状态后才可 `activate` 新版或执行 `rollback` 回前一版，再用 `start` 和新的 Codex 连接核对。旧控制凭据、PID 文件、驻留进程和 IPC 属于原机器。已登记的写入应沿原操作键或任务号查回。
 

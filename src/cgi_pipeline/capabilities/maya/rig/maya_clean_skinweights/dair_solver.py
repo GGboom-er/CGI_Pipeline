@@ -43,7 +43,7 @@ def numeric_session():
 def _session_execute(command, config, cwd, environment, request):
     if "process" not in _SESSION:
         errors = (cwd / "numeric_session.log").open("w", encoding="utf-8")
-        process = subprocess.Popen(command[:3] + ["--serve"], cwd=str(cwd), env=environment,
+        process = subprocess.Popen(command + ["--serve"], cwd=str(cwd), env=environment,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
             encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         replies = queue.Queue()
@@ -69,14 +69,21 @@ def _session_execute(command, config, cwd, environment, request):
 
 def runtime_config():
     path = OWNER / "solver_runtime.json"
+    from cgi_pipeline.paths import DEPLOYMENT_ROOT, REPOSITORY_ROOT
+
     config = json.loads(path.read_text(encoding="utf-8"))
-    for key in ("python_executable", "runtime_owner"):
-        if not Path(config[key]).is_file():
-            raise ImportError("registered numeric runtime {} is missing: {}".format(key, config[key]))
-    if not Path(config["native_bin"]).is_dir():
-        raise ImportError("registered numeric runtime native_bin is missing")
+    interpreter = (REPOSITORY_ROOT / config["python_executable"]).resolve()
+    packages = (REPOSITORY_ROOT / config["packages"]).resolve()
+    if not interpreter.is_file() or not packages.is_dir():
+        raise ImportError(f"Brain numeric runtime is incomplete: {interpreter}; {packages}")
+    config["python_executable"] = str(interpreter)
+    config["packages"] = str(packages)
+    config["runtime_owner"] = str(DEPLOYMENT_ROOT / "bin/manage_brain_runtime.py")
     digest = hashlib.sha256(path.read_bytes())
-    digest.update(str(Path(config["python_executable"]).stat().st_mtime_ns).encode())
+    digest.update(str(interpreter.stat().st_mtime_ns).encode())
+    dependencies = DEPLOYMENT_ROOT / "bin/service-requirements-win-py312.txt"
+    if dependencies.is_file():
+        digest.update(dependencies.read_bytes())
     for name in ("dair_worker.py", "dair_kernel.py", "dair_data.py"):
         digest.update((OWNER / name).read_bytes())
     geometry_owner = OWNER.parents[1] / 'asset' / 'mesh_reduce'
@@ -91,12 +98,12 @@ def _execute(arguments, config, cwd):
     environment.pop("PYTHONHOME", None)
     environment.pop("PYTHONPATH", None)
     environment["PYTHONNOUSERSITE"] = "1"
-    environment["PATH"] = config["native_bin"] + os.pathsep + environment.get("PATH", "")
-    command = [config["python_executable"], "-I", str(OWNER / "dair_worker.py"), *arguments]
+    command = [config["python_executable"], "-I", "-B", str(OWNER / "dair_worker.py"),
+               "--packages", config["packages"]]
     if _SESSION is not None and arguments[0] == "--request":
         return _session_execute(command, config, cwd, environment, arguments[1])
     try:
-        completed = subprocess.run(command, cwd=str(cwd), env=environment, capture_output=True,
+        completed = subprocess.run(command + arguments, cwd=str(cwd), env=environment, capture_output=True,
             text=True, encoding="utf-8", errors="replace", timeout=config["timeout_seconds"],
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired as exc:

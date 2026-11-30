@@ -14,6 +14,7 @@ import win32process
 import win32service
 
 from cgi_pipeline.core import workspace
+from cgi_pipeline.hosts.runtime import dcc_environment
 from cgi_pipeline.paths import DEPLOYMENT_ROOT, REPOSITORY_ROOT, SOURCE_ROOT
 
 
@@ -44,7 +45,7 @@ def main(directory, packages, version):
         desktop = win32service.CreateDesktop(record['desktop'], 0, win32con.MAXIMUM_ALLOWED, attrs)
         startup = win32process.STARTUPINFO()
         startup.lpDesktop = 'WinSta0\\' + record['desktop']
-        env = dict(os.environ)
+        env = dcc_environment()
         temp_dir = directory / 'maya_temp'
         temp_dir.mkdir()
         env['TEMP'] = env['TMP'] = str(temp_dir)
