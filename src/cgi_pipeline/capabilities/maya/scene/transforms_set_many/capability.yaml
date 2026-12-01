@@ -86,15 +86,15 @@ help:
     frame or view restoration; fixed-view visual comparison is a separate step. Legacy
     mode remains unrestricted and not transactionally guarded.
 tests:
-  contract: tests/test_maya_guarded_edits.py
+  contract: git:4f4d285:tests/test_maya_guarded_edits.py
   smoke: Foreground Maya fixed-view guarded placement and rollback verification.
 implementation:
   status: implemented
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_scene_core_apis.py
-  - tests/test_maya_guarded_edits.py
+  - git:4f4d285:tests/test_maya_scene_core_apis.py
+  - git:4f4d285:tests/test_maya_guarded_edits.py
   - projects/default/PL296/work/tests/product_registered_evidence_v3.json
   - projects/default/PL296/work/tests/product_registered_evidence_v4.json
   - docs/maya_binding_api.md

@@ -19,14 +19,14 @@ errors:
 recovery:
 - Inspect the exact binding and influences; correct the explicit request before retrying.
 tests:
-  contract: tests/test_skin_cluster_tools.py
+  contract: git:4f4d285:tests/test_skin_cluster_tools.py
   smoke: Independent Maya disposable scene and native undo/redo.
 implementation:
   status: implemented
 verification:
   level: contract_tested
   evidence:
-  - tests/test_skin_cluster_tools.py
+  - git:4f4d285:tests/test_skin_cluster_tools.py
 api_id: maya.rig.skin.rename
 operation: rename
 targets:

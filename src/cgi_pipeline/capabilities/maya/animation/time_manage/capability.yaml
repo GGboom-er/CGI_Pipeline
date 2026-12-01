@@ -35,7 +35,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_ANIMATION_OPERATION_FAILED: Timeline action or frame values are invalid.}
 recovery: ["Use query to inspect the current state, then submit a complete finite range.", Current-frame changes are not Maya-undoable; API failures attempt to restore the original frame.]
 help: {summary: Query or edit Maya current time and timeline ranges through one bounded API., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Inspect timing or establish the frame used by animation and rig tests., safety: Range edits use one Maya undo chunk; current-frame edits are not Maya-undoable and restore the original frame only when the API reports failure.}
-tests: {contract: tests/test_maya_p1_apis.py, smoke: Foreground Maya timeline query; current-frame failure restoration is contract-tested.}
+tests: {contract: git:4f4d285:tests/test_maya_p1_apis.py, smoke: Foreground Maya timeline query; current-frame failure restoration is contract-tested.}
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_maya_p1_apis.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_p1_apis.py]}
 handler: cgi_pipeline.capabilities.maya.animation_core:manage_time

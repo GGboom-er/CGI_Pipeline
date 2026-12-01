@@ -45,12 +45,12 @@ help:
   scenario: Call before foreground inspection or UE editor control when the target session is not explicit.
   safety: Read-only transport discovery; it never opens or changes a scene.
 tests:
-  contract: tests/test_api_catalog_additions.py
+  contract: git:4f4d285:tests/test_api_catalog_additions.py
   smoke: One live session per DCC during the final integration workflow.
 implementation: {status: implemented}
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_port_discovery.py
+  - git:4f4d285:tests/test_maya_port_discovery.py
   - audit/api-fead1a89b2bd.json
 handler: cgi_pipeline.capabilities.pipeline.session.discover.handler:execute

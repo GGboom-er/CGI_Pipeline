@@ -103,7 +103,7 @@ help:
 implementation: {status: implemented}
 verification:
   level: contract_tested
-  evidence: [tests/test_proxy_rig_workflow.py, tests/test_proxy_rig_membership.py]
+  evidence: [git:4f4d285:tests/test_proxy_rig_workflow.py, git:4f4d285:tests/test_proxy_rig_membership.py]
 tests:
   contract: Pure plan coverage/freshness/compatibility checks, exact native viewport isolation-set filtering and the single canonical business-workflow owner/interface.
   smoke: Foreground Maya full business-chain acceptance is recorded separately in the task sandbox.

@@ -89,7 +89,7 @@ help:
     or value evaluation. Maya ls/listAttr enumerate candidates before bounded schema
     queries.
 tests:
-  contract: tests/test_maya_attribute_inspection.py
+  contract: git:4f4d285:tests/test_maya_attribute_inspection.py
   smoke: Foreground or isolated Maya schema query on numeric, enum, message, typed,
     multi and compound attributes.
 implementation:
@@ -98,7 +98,7 @@ implementation:
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_attribute_inspection.py
+  - git:4f4d285:tests/test_maya_attribute_inspection.py
   - audit/chain-c69daed7.json
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md

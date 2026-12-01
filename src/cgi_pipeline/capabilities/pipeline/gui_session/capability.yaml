@@ -55,9 +55,9 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Provide an isolated real Maya viewport without switching the user desktop, and close it when the task no longer needs it.
   safety: No source scene is opened or saved and no other process is closed; listening alone does not certify GUI readiness. Stop never closes unsaved work without explicit discard.
-tests: {contract: tests/test_gui_session.py}
+tests: {contract: git:4f4d285:tests/test_gui_session.py}
 handler: cgi_pipeline.capabilities.pipeline.gui_session.handler:execute
 implementation: {status: implemented}
 verification:
   level: contract_tested
-  evidence: [tests/test_gui_session.py]
+  evidence: [git:4f4d285:tests/test_gui_session.py]

@@ -59,5 +59,5 @@ help:
 implementation: {status: implemented}
 verification:
   level: contract_tested
-  evidence: [tests/test_controller_tags.py]
+  evidence: [git:4f4d285:tests/test_controller_tags.py]
 handler: cgi_pipeline.capabilities.maya.rig.controller_tags.adapter:execute

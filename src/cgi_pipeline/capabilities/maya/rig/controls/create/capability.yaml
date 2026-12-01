@@ -143,14 +143,14 @@ help:
     API.
   safety: Constraint creation is intentionally delegated to maya.rig.constraints.manage.
 tests:
-  contract: tests/test_maya_rig_p1_batch3.py
+  contract: git:4f4d285:tests/test_maya_rig_p1_batch3.py
   smoke: Maya 2025.3 foreground create both kinds then undo.
 implementation:
   status: implemented
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_rig_p1_batch3.py
+  - git:4f4d285:tests/test_maya_rig_p1_batch3.py
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
   scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits

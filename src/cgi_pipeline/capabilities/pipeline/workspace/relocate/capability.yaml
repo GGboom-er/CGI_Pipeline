@@ -56,9 +56,9 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Change workspace storage while preserving the business project and immutable historical receipts.
   safety: No generic overwrite or recursive merge, no DCC mutation, runtime release or automatic allocation policy change. Human scope confirmation is limited to exact unregistered non-CGI Maya or Blender process identities and never overrides readable scene or reference ownership; missing, changed or expired coverage is refused.
-tests: {contract: tests/test_workspace_relocation.py}
+tests: {contract: git:4f4d285:tests/test_workspace_relocation.py}
 handler: cgi_pipeline.capabilities.pipeline.workspace.relocate.handler:relocate
 implementation: {status: implemented}
 verification:
   level: contract_tested
-  evidence: [tests/test_workspace_relocation.py]
+  evidence: [git:4f4d285:tests/test_workspace_relocation.py]

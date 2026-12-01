@@ -51,7 +51,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_ANIMATION_OPERATION_FAILED: "Expression validation, mutation or readback failed."}
 recovery: [Correct long paths and assignment declarations; failed mutations roll back one Maya undo chunk.]
 help: {summary: "List, create, update or delete bounded Maya expressions through generated linear assignments.", usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: "Build simple controller-to-attribute expression relationships without arbitrary host code.", safety: "Does not accept raw expression source, MEL, Python or backtick execution; writes use one undo chunk."}
-tests: {contract: tests/test_maya_animation_expressions_poses.py, smoke: "Foreground create, update and reversible delete."}
+tests: {contract: git:4f4d285:tests/test_maya_animation_expressions_poses.py, smoke: "Foreground create, update and reversible delete."}
 implementation: {status: implemented, module: maya.animation.expressions_manage.core:execute}
-verification: {level: contract_tested, evidence: [tests/test_maya_animation_expressions_poses.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_animation_expressions_poses.py]}
 handler: cgi_pipeline.capabilities.maya.animation.expressions_manage.core:execute

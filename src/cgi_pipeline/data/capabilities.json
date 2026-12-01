@@ -476,8 +476,8 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_material_base_mesh.py",
-        "tests/test_material_mapping.py"
+        "git:4f4d285:tests/test_material_base_mesh.py",
+        "git:4f4d285:tests/test_material_mapping.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.blender.asset.blender_extract_materials.adapter:execute",
@@ -555,7 +555,7 @@
     },
     "tests": {
       "contract": "API 目录和 open_scene 路由绑定到同一 Blender 会话。",
-      "smoke": "tests/test_blender_open_scene.py"
+      "smoke": "git:4f4d285:tests/test_blender_open_scene.py"
     },
     "implementation": {
       "status": "implemented"
@@ -563,7 +563,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_open_scene.py"
+        "git:4f4d285:tests/test_blender_open_scene.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.blender.asset.blender_open_scene.adapter:execute",
@@ -657,8 +657,8 @@
       "safety": "Writes only CGI projects/runs targets after protected-path checks. Existing files are not overwritten. Save and release are separate operations."
     },
     "tests": {
-      "contract": "tests/test_blender_save_scene.py",
-      "concurrency": "tests/test_scene_files.py"
+      "contract": "git:4f4d285:tests/test_blender_save_scene.py",
+      "concurrency": "git:4f4d285:tests/test_scene_files.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.asset.save_scene.save_scene:execute",
     "implementation": {
@@ -667,8 +667,8 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_blender_save_scene.py",
-        "tests/test_scene_files.py",
+        "git:4f4d285:tests/test_blender_save_scene.py",
+        "git:4f4d285:tests/test_scene_files.py",
         "projects/default/PL274/work/live_parallel/20261015_real_02/cleanup_ACD_20261015_132003_95e0ad/summary.json"
       ]
     },
@@ -746,7 +746,7 @@
       "safety": "Writes parent relationships."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:edit_hierarchy_many",
     "implementation": {
@@ -755,7 +755,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/hierarchy_edit_many/capability.yaml"
@@ -832,7 +832,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:inspect_hierarchy",
     "implementation": {
@@ -841,7 +841,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/hierarchy_inspect/capability.yaml"
@@ -918,7 +918,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:inspect_node_links_many",
     "implementation": {
@@ -927,7 +927,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/node_links_inspect_many/capability.yaml"
@@ -1004,7 +1004,7 @@
       "safety": "Writes the current scene and should run inside the host transaction."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:create_nodes",
     "implementation": {
@@ -1013,7 +1013,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/nodes_create/capability.yaml"
@@ -1090,7 +1090,7 @@
       "safety": "Destructive and should run inside the host transaction."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:delete_nodes",
     "implementation": {
@@ -1099,7 +1099,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/nodes_delete/capability.yaml"
@@ -1176,7 +1176,7 @@
       "safety": "Writes the scene and copy_data controls datablock duplication."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:duplicate_nodes_many",
     "implementation": {
@@ -1185,7 +1185,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/nodes_duplicate_many/capability.yaml"
@@ -1266,7 +1266,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:find_nodes",
     "implementation": {
@@ -1275,7 +1275,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/nodes_find/capability.yaml"
@@ -1352,7 +1352,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:inspect_nodes",
     "implementation": {
@@ -1361,7 +1361,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/nodes_inspect/capability.yaml"
@@ -1438,7 +1438,7 @@
       "safety": "Writes object names."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:rename_nodes",
     "implementation": {
@@ -1447,7 +1447,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/nodes_rename/capability.yaml"
@@ -1524,7 +1524,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:get_properties",
     "implementation": {
@@ -1533,7 +1533,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/properties_get/capability.yaml"
@@ -1610,7 +1610,7 @@
       "safety": "Writes the current scene."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:set_properties_many",
     "implementation": {
@@ -1619,7 +1619,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/properties_set_many/capability.yaml"
@@ -1688,7 +1688,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:get_selection",
     "implementation": {
@@ -1697,7 +1697,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/selection_get/capability.yaml"
@@ -1787,7 +1787,7 @@
       "safety": "Changes interactive selection only."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:set_selection",
     "implementation": {
@@ -1796,7 +1796,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/selection_set/capability.yaml"
@@ -1882,7 +1882,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:get_transforms",
     "implementation": {
@@ -1891,7 +1891,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/transforms_get/capability.yaml"
@@ -1977,7 +1977,7 @@
       "safety": "Writes transforms and world space composes matrix_world."
     },
     "tests": {
-      "contract": "tests/test_blender_scene_core_apis.py"
+      "contract": "git:4f4d285:tests/test_blender_scene_core_apis.py"
     },
     "handler": "cgi_pipeline.capabilities.blender.scene_core:set_transforms_many",
     "implementation": {
@@ -1986,7 +1986,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_blender_scene_core_apis.py"
+        "git:4f4d285:tests/test_blender_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/blender/scene/transforms_set_many/capability.yaml"
@@ -2119,7 +2119,7 @@
       "safety": "One undo chunk; simulation uses a tighter cap and preserve_outside_keys defaults true."
     },
     "tests": {
-      "contract": "tests/test_maya_animation_p1_batch2.py",
+      "contract": "git:4f4d285:tests/test_maya_animation_p1_batch2.py",
       "smoke": "Foreground bake and undo on disposable animation nodes."
     },
     "implementation": {
@@ -2128,7 +2128,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_animation_p1_batch2.py"
+        "git:4f4d285:tests/test_maya_animation_p1_batch2.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.animation_bake:bake_animation",
@@ -2285,7 +2285,7 @@
       "safety": "Weighted tangent values, locks, animation layers and curve file transfer are intentionally outside this phase."
     },
     "tests": {
-      "contract": "tests/test_maya_animation_p1_batch2.py",
+      "contract": "git:4f4d285:tests/test_maya_animation_p1_batch2.py",
       "smoke": "Foreground query plus reversible tangent edit on disposable animation curves."
     },
     "implementation": {
@@ -2294,7 +2294,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_animation_p1_batch2.py"
+        "git:4f4d285:tests/test_maya_animation_p1_batch2.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.animation_curves:manage_curves",
@@ -2441,7 +2441,7 @@
       "safety": "Does not accept raw expression source, MEL, Python or backtick execution; writes use one undo chunk."
     },
     "tests": {
-      "contract": "tests/test_maya_animation_expressions_poses.py",
+      "contract": "git:4f4d285:tests/test_maya_animation_expressions_poses.py",
       "smoke": "Foreground create, update and reversible delete."
     },
     "implementation": {
@@ -2451,7 +2451,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_animation_expressions_poses.py"
+        "git:4f4d285:tests/test_maya_animation_expressions_poses.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.animation.expressions_manage.core:execute",
@@ -2577,7 +2577,7 @@
       "safety": "Set and delete actions use one Maya undo chunk; delete without a range removes all matching keys."
     },
     "tests": {
-      "contract": "tests/test_maya_p1_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_p1_apis.py",
       "smoke": "Foreground key query plus reversible set and delete."
     },
     "implementation": {
@@ -2586,7 +2586,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_p1_apis.py"
+        "git:4f4d285:tests/test_maya_p1_apis.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.animation_core:manage_keyframes",
@@ -2728,7 +2728,7 @@
       "safety": "No naming-based mirror inference, arbitrary scripts, external files or non-scalar payloads; writes use one undo chunk."
     },
     "tests": {
-      "contract": "tests/test_maya_animation_expressions_poses.py",
+      "contract": "git:4f4d285:tests/test_maya_animation_expressions_poses.py",
       "smoke": "Foreground save, load and explicit mirror with rollback."
     },
     "implementation": {
@@ -2738,7 +2738,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_animation_expressions_poses.py"
+        "git:4f4d285:tests/test_maya_animation_expressions_poses.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.animation.poses_manage.core:execute",
@@ -2858,7 +2858,7 @@
       "safety": "Rejects ambiguous targets, locks and unsupported drivers; does not save the scene."
     },
     "tests": {
-      "contract": "tests/test_toolbox_api.py",
+      "contract": "git:4f4d285:tests/test_toolbox_api.py",
       "smoke": "DCC/maya/anim_tools/retarget/test_retarget.py"
     },
     "implementation": {
@@ -2867,7 +2867,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_toolbox_api.py"
+        "git:4f4d285:tests/test_toolbox_api.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.toolbox_api:execute",
@@ -2981,7 +2981,7 @@
       "safety": "Range edits use one Maya undo chunk; current-frame edits are not Maya-undoable and restore the original frame only when the API reports failure."
     },
     "tests": {
-      "contract": "tests/test_maya_p1_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_p1_apis.py",
       "smoke": "Foreground Maya timeline query; current-frame failure restoration is contract-tested."
     },
     "implementation": {
@@ -2990,7 +2990,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_p1_apis.py"
+        "git:4f4d285:tests/test_maya_p1_apis.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.animation_core:manage_time",
@@ -3078,7 +3078,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.check_uvsets.adapter:execute",
@@ -3173,7 +3173,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_high_value_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_high_value_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.exec_code.adapter:execute",
@@ -3245,12 +3245,12 @@
       "safety": "See effects and preconditions."
     },
     "tests": {
-      "contract": "tests/test_scoped_tools.py"
+      "contract": "git:4f4d285:tests/test_scoped_tools.py"
     },
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_scoped_tools.py"
+        "git:4f4d285:tests/test_scoped_tools.py"
       ]
     },
     "implementation": {
@@ -3369,7 +3369,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_apply_materials.adapter:execute",
@@ -3462,7 +3462,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_build_asset_info.adapter:execute",
@@ -3569,9 +3569,9 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py",
-        "tests/test_maya_normal_writers.py",
-        "tests/test_abc_normals.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py",
+        "git:4f4d285:tests/test_maya_normal_writers.py",
+        "git:4f4d285:tests/test_abc_normals.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_build_mesh_from_abc.adapter:execute",
@@ -3688,7 +3688,7 @@
       "safety": "具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。"
     },
     "tests": {
-      "contract": "tests/test_maya_capture_observation.py and tests/test_maya_asset_high_value_contracts.py",
+      "contract": "git:4f4d285:tests/test_maya_capture_observation.py and git:4f4d285:tests/test_maya_asset_high_value_contracts.py",
       "smoke": "Maya2025.3 foreground viewport/window capture; open PNG and compare before/after scene and view state."
     },
     "implementation": {
@@ -3698,8 +3698,8 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_capture_observation.py",
-        "tests/test_maya_capture_grounding.py",
+        "git:4f4d285:tests/test_maya_capture_observation.py",
+        "git:4f4d285:tests/test_maya_capture_grounding.py",
         "projects/default/PL294/work/visual_api_final_receipts.json",
         "projects/default/PL296/work/tests/product_registered_evidence_v3.json",
         "projects/default/PL296/work/tests/product_registered_evidence_v4.json"
@@ -3791,7 +3791,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_check_textures.adapter:execute",
@@ -3911,7 +3911,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_compare_asset_in_scene.adapter:execute",
@@ -3998,7 +3998,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_conform_normals.adapter:execute",
@@ -4134,7 +4134,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_apis.py"
+        "git:4f4d285:tests/test_maya_asset_apis.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_create_primitive.adapter:execute",
@@ -4238,7 +4238,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_export_abc.adapter:execute",
@@ -4327,7 +4327,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_high_value_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_high_value_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_freeze_transforms.adapter:execute",
@@ -4432,7 +4432,7 @@
       "level": "live_tested",
       "scope": "Maya2025 isolated background resident; transform output/Orig and direct mesh/camera, zero topology, missing/ambiguous identity, controlled field failure. Not complete geometry/rig validation.",
       "evidence": [
-        "tests/test_maya_asset_apis.py",
+        "git:4f4d285:tests/test_maya_asset_apis.py",
         "projects/default/PL294/outputs/final_observation_v1/ACCEPTANCE.md",
         "projects/default/PL294/work/tests/p8_final_observation_v1/runtime_extended_evidence.json"
       ]
@@ -4517,7 +4517,7 @@
       "level": "live_tested",
       "scope": "PL342 representative binding operations in isolated Maya 2025.3; branch limits and exact cases are in the audit report.",
       "evidence": [
-        "tests/test_maya_asset_high_value_contracts.py",
+        "git:4f4d285:tests/test_maya_asset_high_value_contracts.py",
         "audit/2026-08-30/api-4927490d9d9f.json",
         "projects/default/PL294/outputs/final_observation_v1/ACCEPTANCE.md",
         "projects/default/PL294/work/tests/p8_final_observation_v1/runtime_extended_evidence.json",
@@ -4620,7 +4620,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_import_abc.adapter:execute",
@@ -4752,7 +4752,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_high_value_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_high_value_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_master_cleanup.adapter:execute",
@@ -4847,7 +4847,7 @@
     },
     "tests": {
       "contract": "api.registry loads this manifest and validates file_path/new_scene/force before dispatch.",
-      "smoke": "tests/test_maya_open_scene.py 覆盖沙盒打开、新建、拒绝越界路径、格式、缺失文件和 force=false。"
+      "smoke": "git:4f4d285:tests/test_maya_open_scene.py 覆盖沙盒打开、新建、拒绝越界路径、格式、缺失文件和 force=false。"
     },
     "implementation": {
       "status": "implemented",
@@ -4856,7 +4856,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_open_scene.py",
+        "git:4f4d285:tests/test_maya_open_scene.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -5013,9 +5013,9 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_apis.py",
-        "tests/test_maya_scene_view.py",
-        "tests/test_status_contract.py",
+        "git:4f4d285:tests/test_maya_asset_apis.py",
+        "git:4f4d285:tests/test_maya_scene_view.py",
+        "git:4f4d285:tests/test_status_contract.py",
         "projects/default/PL296/work/tests/product_registered_evidence_v6.json",
         "projects/default/PL296/work/tests/fresh_context_v1/raw_receipts.json",
         "projects/default/PL295/work/tests/proxy_chain/ACCEPTANCE.md"
@@ -5138,7 +5138,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_apis.py"
+        "git:4f4d285:tests/test_maya_asset_apis.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.maya_set_attribute.adapter:execute",
@@ -5289,11 +5289,11 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_proxy_mesh_ops.py"
+        "git:4f4d285:tests/test_proxy_mesh_ops.py"
       ]
     },
     "tests": {
-      "contract": "tests/test_proxy_mesh_ops.py",
+      "contract": "git:4f4d285:tests/test_proxy_mesh_ops.py",
       "smoke": "Live Maya verification belongs to the consuming workflow receipt."
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.mesh_reduce.adapter:execute",
@@ -5500,8 +5500,8 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_proxy_rig_workflow.py",
-        "tests/test_proxy_rig_membership.py"
+        "git:4f4d285:tests/test_proxy_rig_workflow.py",
+        "git:4f4d285:tests/test_proxy_rig_membership.py"
       ]
     },
     "tests": {
@@ -5620,7 +5620,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_high_value_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_high_value_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.rename_asset.adapter:execute",
@@ -5730,9 +5730,9 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py",
-        "tests/test_maya_save_scene.py",
-        "tests/test_scene_files.py",
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py",
+        "git:4f4d285:tests/test_maya_save_scene.py",
+        "git:4f4d285:tests/test_scene_files.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -5823,7 +5823,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_remaining_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_remaining_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.simplify_uvsets.adapter:execute",
@@ -5933,7 +5933,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_asset_high_value_contracts.py"
+        "git:4f4d285:tests/test_maya_asset_high_value_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.asset.validate_publish.adapter:execute",
@@ -6062,7 +6062,7 @@
       "safety": "Every mutation is one rollback-capable Maya undo chunk."
     },
     "tests": {
-      "contract": "tests/test_maya_rig_p1_batch3.py",
+      "contract": "git:4f4d285:tests/test_maya_rig_p1_batch3.py",
       "smoke": "Maya 2025.3 foreground create/add/set/remove then undo."
     },
     "implementation": {
@@ -6071,7 +6071,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_rig_p1_batch3.py"
+        "git:4f4d285:tests/test_maya_rig_p1_batch3.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.rig_deformation_ops:manage_blendshape",
@@ -6220,7 +6220,7 @@
       "safety": "Target order and node type are read back before success."
     },
     "tests": {
-      "contract": "tests/test_maya_rig_p1_batch3.py",
+      "contract": "git:4f4d285:tests/test_maya_rig_p1_batch3.py",
       "smoke": "Maya 2025.3 foreground create/weight/delete then undo."
     },
     "implementation": {
@@ -6229,7 +6229,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_rig_p1_batch3.py"
+        "git:4f4d285:tests/test_maya_rig_p1_batch3.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.rig_relationship_ops:manage_constraints",
@@ -6367,7 +6367,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_controller_tags.py"
+        "git:4f4d285:tests/test_controller_tags.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.controller_tags.adapter:execute",
@@ -6549,7 +6549,7 @@
       "safety": "Constraint creation is intentionally delegated to maya.rig.constraints.manage."
     },
     "tests": {
-      "contract": "tests/test_maya_rig_p1_batch3.py",
+      "contract": "git:4f4d285:tests/test_maya_rig_p1_batch3.py",
       "smoke": "Maya 2025.3 foreground create both kinds then undo."
     },
     "implementation": {
@@ -6558,7 +6558,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_rig_p1_batch3.py",
+        "git:4f4d285:tests/test_maya_rig_p1_batch3.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -6680,7 +6680,7 @@
       "safety": "Unsupported incomplete generic wrap and blendShape creation is rejected."
     },
     "tests": {
-      "contract": "tests/test_maya_rig_p1_batch3.py",
+      "contract": "git:4f4d285:tests/test_maya_rig_p1_batch3.py",
       "smoke": "Maya 2025.3 foreground create/envelope/delete then undo."
     },
     "implementation": {
@@ -6689,7 +6689,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_rig_p1_batch3.py",
+        "git:4f4d285:tests/test_maya_rig_p1_batch3.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -6824,7 +6824,7 @@
       "safety": "Removal deletes only anim curves proven to connect the requested driver and driven plugs."
     },
     "tests": {
-      "contract": "tests/test_maya_rig_p1_batch3.py",
+      "contract": "git:4f4d285:tests/test_maya_rig_p1_batch3.py",
       "smoke": "Maya 2025.3 foreground create/query/remove then undo."
     },
     "implementation": {
@@ -6833,7 +6833,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_rig_p1_batch3.py"
+        "git:4f4d285:tests/test_maya_rig_p1_batch3.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.rig_relationship_ops:manage_driven_keys",
@@ -6918,7 +6918,7 @@
       "safety": "Read-only, bounded, and deterministic; candidate evidence is not treated as authoritative framework ownership."
     },
     "tests": {
-      "contract": "tests/test_maya_rig_p1_batch2.py",
+      "contract": "git:4f4d285:tests/test_maya_rig_p1_batch2.py",
       "smoke": "Maya 2025.3 foreground read-only snapshot."
     },
     "implementation": {
@@ -6927,7 +6927,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_rig_p1_batch2.py",
+        "git:4f4d285:tests/test_maya_rig_p1_batch2.py",
         "audit/2026-08-30/api-e77bc0a2a51b.json"
       ]
     },
@@ -7047,7 +7047,7 @@
       "safety": "Joint ancestry and node types are checked before success."
     },
     "tests": {
-      "contract": "tests/test_maya_rig_p1_batch3.py",
+      "contract": "git:4f4d285:tests/test_maya_rig_p1_batch3.py",
       "smoke": "Maya 2025.3 foreground create/blend/delete then undo."
     },
     "implementation": {
@@ -7056,7 +7056,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_rig_p1_batch3.py"
+        "git:4f4d285:tests/test_maya_rig_p1_batch3.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.rig_relationship_ops:manage_ik",
@@ -7131,7 +7131,7 @@
       "safety": "Fail-loud and atomic; input above max_items is rejected before opening the undo chunk."
     },
     "tests": {
-      "contract": "tests/test_maya_rig_p1_batch2.py",
+      "contract": "git:4f4d285:tests/test_maya_rig_p1_batch2.py",
       "smoke": "Maya 2025.3 foreground create/edit/mirror then undo."
     },
     "implementation": {
@@ -7140,7 +7140,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_rig_p1_batch2.py",
+        "git:4f4d285:tests/test_maya_rig_p1_batch2.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -7258,7 +7258,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_rigging_contracts.py"
+        "git:4f4d285:tests/test_maya_rigging_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.maya_check_asset_hierarchy.adapter:execute",
@@ -7422,9 +7422,9 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_rigging_contracts.py",
-        "tests/test_ng_skin_engine.py",
-        "tests/test_dair_skin_engine.py",
+        "git:4f4d285:tests/test_maya_rigging_contracts.py",
+        "git:4f4d285:tests/test_ng_skin_engine.py",
+        "git:4f4d285:tests/test_dair_skin_engine.py",
         "projects/default/PL295/work/tests/skin_cleanup/ACCEPTANCE.md",
         "projects/default/PL295/work/tests/skin_cleanup/public_state_9e698583aa.json",
         "projects/default/PL295/work/tests/skin_cleanup/public_state_838a413ed7.json"
@@ -7582,7 +7582,7 @@
       "safety": "source 与 reference 只读；整批变更在一个 undo chunk 内，临时引用和 proxy 必须清零，apply_skin 只写新的任务沙盒场景。"
     },
     "tests": {
-      "contract": "tests/test_maya_rigging_contracts.py",
+      "contract": "git:4f4d285:tests/test_maya_rigging_contracts.py",
       "smoke": "Maya 2025 后台真实 rig 的 diagnose_only 与 apply_skin，验证权重归一化、无临时节点和源哈希不变。"
     },
     "implementation": {
@@ -7591,7 +7591,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_rigging_contracts.py",
+        "git:4f4d285:tests/test_maya_rigging_contracts.py",
         "audit/api-8a1bff728ae8.json",
         "audit/api-7f0daea68537.json",
         "audit/chain-8f48d7fe.json",
@@ -7708,7 +7708,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_rigging_contracts.py"
+        "git:4f4d285:tests/test_maya_rigging_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.maya_fix_asset_hierarchy.adapter:execute",
@@ -7802,7 +7802,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_rigging_contracts.py"
+        "git:4f4d285:tests/test_maya_rigging_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.maya_fix_shape_names.adapter:execute",
@@ -7899,8 +7899,8 @@
       "level": "live_tested",
       "scope": "PL342 representative binding operations in isolated Maya 2025.3; branch limits and exact cases are in the audit report.",
       "evidence": [
-        "tests/test_api_catalog_additions.py",
-        "tests/test_maya_rigging_contracts.py",
+        "git:4f4d285:tests/test_api_catalog_additions.py",
+        "git:4f4d285:tests/test_maya_rigging_contracts.py",
         "projects/default/PL294/outputs/final_observation_v1/ACCEPTANCE.md",
         "projects/default/PL294/work/tests/p8_final_observation_v1/runtime_extended_evidence.json",
         "docs/maya_binding_api.md",
@@ -8034,11 +8034,11 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_framework_architecture.py",
-        "tests/test_sync_action_dispatch.py",
-        "tests/test_maya_rigging_contracts.py",
-        "tests/test_maya_normal_writers.py",
-        "tests/test_abc_normals.py"
+        "git:4f4d285:tests/test_framework_architecture.py",
+        "git:4f4d285:tests/test_sync_action_dispatch.py",
+        "git:4f4d285:tests/test_maya_rigging_contracts.py",
+        "git:4f4d285:tests/test_maya_normal_writers.py",
+        "git:4f4d285:tests/test_abc_normals.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.maya_sync_rig_incremental.adapter:execute",
@@ -8103,7 +8103,7 @@
       "safety": "Creates the framework in the selected scene. Skinning, scene saves and animation are separate actions."
     },
     "tests": {
-      "contract": "tests/test_api_registry.py",
+      "contract": "git:4f4d285:tests/test_api_registry.py",
       "smoke": "Maya standalone clean cache creation, controller visibility readback, collision refusal and undo."
     },
     "implementation": {
@@ -8216,8 +8216,8 @@
     },
     "tests": {
       "unit": [
-        "tests/test_api_registry.py",
-        "tests/test_maya_reference_api.py"
+        "git:4f4d285:tests/test_api_registry.py",
+        "git:4f4d285:tests/test_maya_reference_api.py"
       ],
       "smoke": "mayapy with a Maya scene containing one loaded reference."
     },
@@ -8227,8 +8227,8 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_reference_api.py",
-        "tests/test_maya_rigging_contracts.py"
+        "git:4f4d285:tests/test_maya_reference_api.py",
+        "git:4f4d285:tests/test_maya_rigging_contracts.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.rig.reference.update.handler:execute",
@@ -8322,7 +8322,7 @@
       "safety": "No selection fallback or scene-wide traversal; production acceptance remains separate from system verification."
     },
     "tests": {
-      "contract": "tests/test_toolbox_api.py",
+      "contract": "git:4f4d285:tests/test_toolbox_api.py",
       "smoke": "DCC/maya/environment/maya_toolbox_smoke.py"
     },
     "implementation": {
@@ -8331,7 +8331,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_toolbox_api.py",
+        "git:4f4d285:tests/test_toolbox_api.py",
         "DCC/maya/environment/maya_toolbox_smoke.py",
         "runtime/pl245/cold_acceptance/mcp_workflow.json"
       ]
@@ -8456,7 +8456,7 @@
       "safety": "The scene mutation uses one Maya undo chunk."
     },
     "tests": {
-      "contract": "tests/test_maya_p1_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_p1_apis.py",
       "smoke": "Foreground bind and undo on disposable geometry."
     },
     "implementation": {
@@ -8465,9 +8465,9 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_skin_cluster_tools.py",
-        "tests/test_maya_p1_apis.py",
-        "tests/test_maya_skin_copy_weights.py"
+        "git:4f4d285:tests/test_skin_cluster_tools.py",
+        "git:4f4d285:tests/test_maya_p1_apis.py",
+        "git:4f4d285:tests/test_maya_skin_copy_weights.py"
       ],
       "scope": "SkinClusterTools consolidation; real Maya acceptance is recorded separately after testing."
     },
@@ -8620,7 +8620,7 @@
       "safety": "Target bind and weight copy share one rollback-capable undo chunk."
     },
     "tests": {
-      "contract": "tests/test_maya_skin_copy_weights.py",
+      "contract": "git:4f4d285:tests/test_maya_skin_copy_weights.py",
       "smoke": "Maya 2025.3 foreground copy/mirror and undo on disposable meshes."
     },
     "implementation": {
@@ -8629,9 +8629,9 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_skin_cluster_tools.py",
-        "tests/test_maya_p1_apis.py",
-        "tests/test_maya_skin_copy_weights.py"
+        "git:4f4d285:tests/test_skin_cluster_tools.py",
+        "git:4f4d285:tests/test_maya_p1_apis.py",
+        "git:4f4d285:tests/test_maya_skin_copy_weights.py"
       ],
       "scope": "SkinClusterTools consolidation; real Maya acceptance is recorded separately after testing."
     },
@@ -8665,7 +8665,7 @@
       "Inspect the exact binding and influences; correct the explicit request before retrying."
     ],
     "tests": {
-      "contract": "tests/test_skin_cluster_tools.py",
+      "contract": "git:4f4d285:tests/test_skin_cluster_tools.py",
       "smoke": "Independent Maya disposable scene and native undo/redo."
     },
     "implementation": {
@@ -8674,7 +8674,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_skin_cluster_tools.py"
+        "git:4f4d285:tests/test_skin_cluster_tools.py"
       ]
     },
     "api_id": "maya.rig.skin.influences",
@@ -8803,7 +8803,7 @@
       "Inspect the exact binding and influences; correct the explicit request before retrying."
     ],
     "tests": {
-      "contract": "tests/test_skin_cluster_tools.py",
+      "contract": "git:4f4d285:tests/test_skin_cluster_tools.py",
       "smoke": "Independent Maya disposable scene and native undo/redo."
     },
     "implementation": {
@@ -8812,7 +8812,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_skin_cluster_tools.py"
+        "git:4f4d285:tests/test_skin_cluster_tools.py"
       ]
     },
     "api_id": "maya.rig.skin.initialize_weights",
@@ -8987,7 +8987,7 @@
       "scenario": "Full-model rig authoring and lossless array round trips through registered capabilities."
     },
     "tests": {
-      "contract": "tests/test_api_catalog_additions.py",
+      "contract": "git:4f4d285:tests/test_api_catalog_additions.py",
       "smoke": "Read-only query against a skinned test mesh in the final Maya integration check."
     },
     "implementation": {
@@ -8996,10 +8996,10 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_skin_cluster_tools.py",
-        "tests/test_maya_p1_apis.py",
-        "tests/test_maya_skin_copy_weights.py",
-        "tests/test_maya_rigging_contracts.py"
+        "git:4f4d285:tests/test_skin_cluster_tools.py",
+        "git:4f4d285:tests/test_maya_p1_apis.py",
+        "git:4f4d285:tests/test_maya_skin_copy_weights.py",
+        "git:4f4d285:tests/test_maya_rigging_contracts.py"
       ],
       "scope": "SkinClusterTools consolidation; real Maya acceptance is recorded separately after testing."
     },
@@ -9033,7 +9033,7 @@
       "Inspect the exact binding and influences; correct the explicit request before retrying."
     ],
     "tests": {
-      "contract": "tests/test_skin_cluster_tools.py",
+      "contract": "git:4f4d285:tests/test_skin_cluster_tools.py",
       "smoke": "Independent Maya disposable scene and native undo/redo."
     },
     "implementation": {
@@ -9042,7 +9042,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_skin_cluster_tools.py"
+        "git:4f4d285:tests/test_skin_cluster_tools.py"
       ]
     },
     "api_id": "maya.rig.skin.rename",
@@ -9188,7 +9188,7 @@
       "scenario": "Full-model rig authoring and lossless array round trips through registered capabilities."
     },
     "tests": {
-      "contract": "tests/test_maya_p1_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_p1_apis.py",
       "smoke": "Foreground disposable-mesh weight write followed by query_weights."
     },
     "implementation": {
@@ -9197,9 +9197,9 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_skin_cluster_tools.py",
-        "tests/test_maya_p1_apis.py",
-        "tests/test_maya_skin_copy_weights.py"
+        "git:4f4d285:tests/test_skin_cluster_tools.py",
+        "git:4f4d285:tests/test_maya_p1_apis.py",
+        "git:4f4d285:tests/test_maya_skin_copy_weights.py"
       ],
       "scope": "SkinClusterTools consolidation; real Maya acceptance is recorded separately after testing."
     },
@@ -9275,7 +9275,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_scene_batch_apis.py",
+      "contract": "git:4f4d285:tests/test_scene_batch_apis.py",
       "smoke": "Foreground Maya attribute query."
     },
     "implementation": {
@@ -9285,7 +9285,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_scene_batch_apis.py"
+        "git:4f4d285:tests/test_scene_batch_apis.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.scene_batch:get_attributes_many",
@@ -9384,7 +9384,7 @@
       "safety": "Read-only; no getAttr, scene edits, selection fallback, multi-element expansion or value evaluation. Maya ls/listAttr enumerate candidates before bounded schema queries."
     },
     "tests": {
-      "contract": "tests/test_maya_attribute_inspection.py",
+      "contract": "git:4f4d285:tests/test_maya_attribute_inspection.py",
       "smoke": "Foreground or isolated Maya schema query on numeric, enum, message, typed, multi and compound attributes."
     },
     "implementation": {
@@ -9394,7 +9394,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_attribute_inspection.py",
+        "git:4f4d285:tests/test_maya_attribute_inspection.py",
         "audit/chain-c69daed7.json",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
@@ -9473,7 +9473,7 @@
       "safety": "Fail-loud and atomic; built-in attributes cannot be deleted."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_p2.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_p2.py",
       "smoke": "Foreground add/delete on a disposable transform followed by undo."
     },
     "implementation": {
@@ -9482,7 +9482,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_p2.py",
+        "git:4f4d285:tests/test_maya_scene_p2.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -9567,7 +9567,7 @@
       "safety": "Guarded mode does not cover arbitrary DG, shape, material or rig authoring. No automatic unlocking, disconnection, framing or view restoration."
     },
     "tests": {
-      "contract": "tests/test_maya_guarded_edits.py",
+      "contract": "git:4f4d285:tests/test_maya_guarded_edits.py",
       "smoke": "Foreground Maya observed scalar TRS edit and actual rollback verification."
     },
     "implementation": {
@@ -9577,8 +9577,8 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_scene_batch_apis.py",
-        "tests/test_maya_guarded_edits.py",
+        "git:4f4d285:tests/test_scene_batch_apis.py",
+        "git:4f4d285:tests/test_maya_guarded_edits.py",
         "projects/default/PL296/work/tests/product_registered_evidence_v3.json",
         "projects/default/PL296/work/tests/product_registered_evidence_v4.json",
         "docs/maya_binding_api.md",
@@ -9699,7 +9699,7 @@
       "safety": "Selection-only mutation; returns the previous selection for explicit recovery."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_p1_batch2.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_p1_batch2.py",
       "smoke": "Foreground Maya component conversion and selection restore."
     },
     "implementation": {
@@ -9709,7 +9709,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_scene_p1_batch2.py"
+        "git:4f4d285:tests/test_maya_scene_p1_batch2.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.scene_components_measurements:select_components",
@@ -9783,7 +9783,7 @@
       "safety": "Destructive; explicit plugs and bounded edits only."
     },
     "tests": {
-      "contract": "tests/test_scene_batch_apis.py",
+      "contract": "git:4f4d285:tests/test_scene_batch_apis.py",
       "smoke": "Foreground Maya atomic connect and undo."
     },
     "implementation": {
@@ -9793,7 +9793,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_scene_batch_apis.py",
+        "git:4f4d285:tests/test_scene_batch_apis.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -9888,7 +9888,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_scene_batch_apis.py",
+      "contract": "git:4f4d285:tests/test_scene_batch_apis.py",
       "smoke": "Foreground Maya connection query."
     },
     "implementation": {
@@ -9898,8 +9898,8 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_scene_batch_apis.py",
-        "tests/test_maya_graph_bounds.py",
+        "git:4f4d285:tests/test_scene_batch_apis.py",
+        "git:4f4d285:tests/test_maya_graph_bounds.py",
         "audit/chain-c69daed7.json",
         "projects/default/PL294/work/foreground_oracle_receipt.json"
       ]
@@ -9998,11 +9998,11 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_display_inheritance.py"
+        "git:4f4d285:tests/test_display_inheritance.py"
       ]
     },
     "tests": {
-      "contract": "tests/test_display_inheritance.py",
+      "contract": "git:4f4d285:tests/test_display_inheritance.py",
       "smoke": "Foreground sandbox public API inheritance and undo."
     },
     "handler": "cgi_pipeline.capabilities.maya.display_inheritance:inherit",
@@ -10159,7 +10159,7 @@
       "safety": "Matches describe geometry, not pose behavior or anatomical approval. A null roll indicates an undefined projected transverse axis."
     },
     "tests": {
-      "contract": "tests/test_fit_volume_blocks.py",
+      "contract": "git:4f4d285:tests/test_fit_volume_blocks.py",
       "smoke": "Foreground Sun Wukong bare section and optional native Fit comparison."
     },
     "implementation": {
@@ -10168,7 +10168,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_fit_volume_blocks.py"
+        "git:4f4d285:tests/test_fit_volume_blocks.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.fit_volume_blocks:fit_volume_blocks",
@@ -10262,7 +10262,7 @@
       "scenario": "Full-model rig authoring and lossless array round trips through registered capabilities."
     },
     "tests": {
-      "contract": "tests/test_binding_api_repair.py",
+      "contract": "git:4f4d285:tests/test_binding_api_repair.py",
       "smoke": "PL342 isolated Maya2025.3 full-model public API validation."
     },
     "implementation": {
@@ -10271,7 +10271,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_binding_api_repair.py",
+        "git:4f4d285:tests/test_binding_api_repair.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -10386,7 +10386,7 @@
       "scenario": "Full-model rig authoring and lossless array round trips through registered capabilities."
     },
     "tests": {
-      "contract": "tests/test_binding_api_repair.py",
+      "contract": "git:4f4d285:tests/test_binding_api_repair.py",
       "smoke": "PL342 isolated Maya2025.3 full-model public API validation."
     },
     "implementation": {
@@ -10395,7 +10395,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_binding_api_repair.py",
+        "git:4f4d285:tests/test_binding_api_repair.py",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
       ],
@@ -10490,7 +10490,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_scene_batch_apis.py",
+      "contract": "git:4f4d285:tests/test_scene_batch_apis.py",
       "smoke": "Foreground MFace graph snapshot."
     },
     "implementation": {
@@ -10500,8 +10500,8 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_scene_batch_apis.py",
-        "tests/test_maya_graph_bounds.py",
+        "git:4f4d285:tests/test_scene_batch_apis.py",
+        "git:4f4d285:tests/test_maya_graph_bounds.py",
         "audit/chain-c69daed7.json",
         "projects/default/PL294/work/foreground_oracle_receipt.json"
       ]
@@ -10580,7 +10580,7 @@
       "safety": "Mutating and fail-loud."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya parent and undo."
     },
     "implementation": {
@@ -10589,7 +10589,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-b0d6c6c549d9.json",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
@@ -10671,7 +10671,7 @@
       "safety": "Read-only; creates no distanceDimension or helper nodes."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_p1_batch2.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_p1_batch2.py",
       "smoke": "Foreground Maya distance and bounding-box query."
     },
     "implementation": {
@@ -10681,7 +10681,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_p1_batch2.py",
+        "git:4f4d285:tests/test_maya_scene_p1_batch2.py",
         "audit/2026-08-30/api-8613cc4c04b9.json"
       ]
     },
@@ -10759,7 +10759,7 @@
       "safety": "Mutating and fail-loud."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya create and undo."
     },
     "implementation": {
@@ -10768,7 +10768,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-8e4e57edf0f2.json",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
@@ -10848,7 +10848,7 @@
       "safety": "Destructive and fail-loud."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya delete and undo."
     },
     "implementation": {
@@ -10857,7 +10857,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-702b5a56c992.json",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
@@ -10937,7 +10937,7 @@
       "safety": "Mutating and fail-loud."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya duplicate and undo."
     },
     "implementation": {
@@ -10946,7 +10946,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-b8710f39f952.json",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
@@ -11032,7 +11032,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya query."
     },
     "implementation": {
@@ -11041,7 +11041,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-e36cbf5dc11a.json"
       ]
     },
@@ -11117,7 +11117,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_scene_batch_apis.py",
+      "contract": "git:4f4d285:tests/test_scene_batch_apis.py",
       "smoke": "Foreground Maya bounded query."
     },
     "implementation": {
@@ -11127,8 +11127,8 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_scene_batch_apis.py",
-        "tests/test_maya_graph_bounds.py",
+        "git:4f4d285:tests/test_scene_batch_apis.py",
+        "git:4f4d285:tests/test_maya_graph_bounds.py",
         "audit/chain-c69daed7.json"
       ]
     },
@@ -11205,7 +11205,7 @@
       "safety": "Mutating and fail-loud."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya rename and undo."
     },
     "implementation": {
@@ -11214,7 +11214,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-4653615c0f56.json",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
@@ -11299,7 +11299,7 @@
       "safety": "Read-only, bounded, and rejects ambiguity."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_p2.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_p2.py",
       "smoke": "Foreground long-path and UUID resolution."
     },
     "implementation": {
@@ -11308,7 +11308,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_p2.py",
+        "git:4f4d285:tests/test_maya_scene_p2.py",
         "projects/default/PL296/work/tests/product_registered_evidence_v4.json"
       ]
     },
@@ -11385,7 +11385,7 @@
       "safety": "One undo transaction with readback verification."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_p2.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_p2.py",
       "smoke": "Foreground visibility and lock edit on disposable transforms followed by undo."
     },
     "implementation": {
@@ -11394,7 +11394,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_maya_scene_p2.py"
+        "git:4f4d285:tests/test_maya_scene_p2.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.scene_p2:manage_node_state",
@@ -11464,7 +11464,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya selection query."
     },
     "implementation": {
@@ -11473,7 +11473,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-63878faecce0.json"
       ]
     },
@@ -11561,7 +11561,7 @@
       "safety": "Changes selection only."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya selection edit."
     },
     "implementation": {
@@ -11570,7 +11570,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-e03727acc36e.json",
         "audit/2026-08-30/api-3650fc9a2b3d.json"
       ]
@@ -11661,7 +11661,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_core_apis.py",
       "smoke": "Foreground Maya xform query."
     },
     "implementation": {
@@ -11670,7 +11670,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
         "audit/2026-08-30/api-55a72fc517b5.json",
         "docs/maya_binding_api.md",
         "projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md"
@@ -11766,7 +11766,7 @@
       "safety": "Guarded mode rejects truncation, transform instancing, descendants and outgoing DG consumers; shared mesh shapes may have independent parent transforms. No implicit frame or view restoration; fixed-view visual comparison is a separate step. Legacy mode remains unrestricted and not transactionally guarded."
     },
     "tests": {
-      "contract": "tests/test_maya_guarded_edits.py",
+      "contract": "git:4f4d285:tests/test_maya_guarded_edits.py",
       "smoke": "Foreground Maya fixed-view guarded placement and rollback verification."
     },
     "implementation": {
@@ -11775,8 +11775,8 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_core_apis.py",
-        "tests/test_maya_guarded_edits.py",
+        "git:4f4d285:tests/test_maya_scene_core_apis.py",
+        "git:4f4d285:tests/test_maya_guarded_edits.py",
         "projects/default/PL296/work/tests/product_registered_evidence_v3.json",
         "projects/default/PL296/work/tests/product_registered_evidence_v4.json",
         "docs/maya_binding_api.md",
@@ -11982,7 +11982,7 @@
       "safety": "Native candidates are current Maya control hits without historical PNG, depth-order or rendered-pixel certification. Verified geometry also does not certify arbitrary shader/texture/light or final-render ownership."
     },
     "tests": {
-      "contract": "tests/test_maya_scene_observation.py",
+      "contract": "git:4f4d285:tests/test_maya_scene_observation.py",
       "smoke": "Foreground Maya original PNG and explicit-instance pixel matching."
     },
     "implementation": {
@@ -11991,8 +11991,8 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_scene_observation.py",
-        "tests/test_maya_scene_observation_ambiguity.py",
+        "git:4f4d285:tests/test_maya_scene_observation.py",
+        "git:4f4d285:tests/test_maya_scene_observation_ambiguity.py",
         "projects/default/PL296/work/tests/product_registered_evidence_v4.json"
       ]
     },
@@ -12086,7 +12086,7 @@
       "safety": "Explicit selected scope. Original records and existing export roots/files are never overwritten."
     },
     "tests": {
-      "contract": "tests/test_xgen_api.py",
+      "contract": "git:4f4d285:tests/test_xgen_api.py",
       "smoke": "PL227 Maya foreground structure roundtrip."
     },
     "implementation": {
@@ -12095,7 +12095,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_xgen_api.py"
+        "git:4f4d285:tests/test_xgen_api.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.xgen_api:execute",
@@ -12169,7 +12169,7 @@
       "safety": "Explicit selected scope. Original records and existing export roots/files are never overwritten."
     },
     "tests": {
-      "contract": "tests/test_xgen_api.py",
+      "contract": "git:4f4d285:tests/test_xgen_api.py",
       "smoke": "PL227 Maya foreground structure roundtrip."
     },
     "implementation": {
@@ -12178,7 +12178,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_xgen_api.py"
+        "git:4f4d285:tests/test_xgen_api.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.xgen_api:execute",
@@ -12255,7 +12255,7 @@
       "safety": "Explicit selected scope. Original records and existing export roots/files are never overwritten."
     },
     "tests": {
-      "contract": "tests/test_xgen_api.py",
+      "contract": "git:4f4d285:tests/test_xgen_api.py",
       "smoke": "PL227 Maya foreground structure roundtrip."
     },
     "implementation": {
@@ -12264,7 +12264,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_xgen_api.py"
+        "git:4f4d285:tests/test_xgen_api.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.xgen_api:execute",
@@ -12338,7 +12338,7 @@
       "safety": "Explicit selected scope. Original records and existing export roots/files are never overwritten."
     },
     "tests": {
-      "contract": "tests/test_xgen_api.py",
+      "contract": "git:4f4d285:tests/test_xgen_api.py",
       "smoke": "PL227 Maya foreground structure roundtrip."
     },
     "implementation": {
@@ -12347,7 +12347,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_xgen_api.py"
+        "git:4f4d285:tests/test_xgen_api.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.maya.xgen_api:execute",
@@ -12416,7 +12416,7 @@
       "safety": "Explicit selected scope. Original records and existing export roots/files are never overwritten."
     },
     "tests": {
-      "contract": "tests/test_xgen_api.py",
+      "contract": "git:4f4d285:tests/test_xgen_api.py",
       "smoke": "PL227 Maya foreground structure roundtrip."
     },
     "implementation": {
@@ -12425,7 +12425,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_xgen_api.py",
+        "git:4f4d285:tests/test_xgen_api.py",
         "audit/2026-09-16/api-aba0cd288393.json"
       ]
     },
@@ -12500,12 +12500,12 @@
       "safety": "See effects and preconditions."
     },
     "tests": {
-      "contract": "tests/test_scoped_tools.py"
+      "contract": "git:4f4d285:tests/test_scoped_tools.py"
     },
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_scoped_tools.py"
+        "git:4f4d285:tests/test_scoped_tools.py"
       ]
     },
     "implementation": {
@@ -12582,7 +12582,7 @@
       "safety": "Read-only comparison."
     },
     "tests": {
-      "contract": "tests/test_scene_batch_apis.py",
+      "contract": "git:4f4d285:tests/test_scene_batch_apis.py",
       "smoke": "Compare two bounded snapshots."
     },
     "implementation": {
@@ -12592,7 +12592,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_scene_batch_apis.py"
+        "git:4f4d285:tests/test_scene_batch_apis.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.pipeline.graph.validate_delta.handler:execute",
@@ -12714,7 +12714,7 @@
       "safety": "No source scene is opened or saved and no other process is closed; listening alone does not certify GUI readiness. Stop never closes unsaved work without explicit discard."
     },
     "tests": {
-      "contract": "tests/test_gui_session.py"
+      "contract": "git:4f4d285:tests/test_gui_session.py"
     },
     "handler": "cgi_pipeline.capabilities.pipeline.gui_session.handler:execute",
     "implementation": {
@@ -12723,7 +12723,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_gui_session.py"
+        "git:4f4d285:tests/test_gui_session.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/pipeline/gui_session/capability.yaml"
@@ -12899,7 +12899,7 @@
       "safety": "仅当前任务工作区，输入只读，不覆盖已有ZIP，不执行DCC，不作额外资产质量判断。"
     },
     "tests": {
-      "contract": "tests/test_package_asset.py",
+      "contract": "git:4f4d285:tests/test_package_asset.py",
       "smoke": "通过真实公开入口对既有Maya结果打包，核对回执。"
     },
     "implementation": {
@@ -12908,7 +12908,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_package_asset.py",
+        "git:4f4d285:tests/test_package_asset.py",
         "audit/api-f2dd55375c0d.json",
         "audit/api-9114e1a4ef2f.json",
         "audit/api-8c1c56248ad5.json"
@@ -12997,8 +12997,8 @@
       "safety": "服务器源及输入 JSON 只读，所有输出限制在当前任务沙盒内。"
     },
     "tests": {
-      "contract": "tests/test_package_textures.py 验证 manifest 与 canonical adapter 回执。",
-      "smoke": "tests/test_package_textures.py 验证真实样本、去重、同名、缺失与越界。"
+      "contract": "git:4f4d285:tests/test_package_textures.py 验证 manifest 与 canonical adapter 回执。",
+      "smoke": "git:4f4d285:tests/test_package_textures.py 验证真实样本、去重、同名、缺失与越界。"
     },
     "implementation": {
       "status": "implemented"
@@ -13006,7 +13006,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_package_textures.py",
+        "git:4f4d285:tests/test_package_textures.py",
         "audit/wf-211c7acb.json",
         "audit/api-7141842e28eb.json",
         "audit/api-dcabccd1570c.json"
@@ -13453,18 +13453,14 @@
       "usage": "execute_api(pipeline.rig.proxy_cache, project=ysj, params={character,action:inspect})",
       "safety": "Full content keys remain unchanged; cache holds no binding data; retained versions and recipes protect their entries."
     },
-    "tests": {
-      "contract": "tests/test_proxy_cache_management.py"
-    },
+    "tests": {},
     "handler": "cgi_pipeline.capabilities.pipeline.proxy_cache.handler:execute",
     "implementation": {
       "status": "implemented"
     },
     "verification": {
-      "level": "contract_tested",
-      "evidence": [
-        "tests/test_proxy_cache_management.py"
-      ]
+      "level": "untested",
+      "evidence": []
     },
     "manifest_path": "src/cgi_pipeline/capabilities/pipeline/proxy_cache/capability.yaml"
   },
@@ -13564,9 +13560,7 @@
       "usage": "execute_api(pipeline.rig.proxy_plan, project=ysj, workspace_project=<recorded>, workspace_id=<recorded>, params={inventory_path,character,source_master,output_path,decisions,foreground_port?})",
       "safety": "Writes managed plan metadata only; never launches Maya or modifies source scenes."
     },
-    "tests": {
-      "contract": "tests/test_proxy_decision_plan.py"
-    },
+    "tests": {},
     "handler": "cgi_pipeline.capabilities.pipeline.proxy_plan.handler:execute",
     "implementation": {
       "status": "implemented"
@@ -13574,7 +13568,6 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_proxy_decision_plan.py",
         "audit/api-4bc4d93ab68f.json",
         "audit/api-6c376784a819.json"
       ]
@@ -13679,7 +13672,7 @@
       "safety": "Per-slot nonblocking lifecycle lock, generation fencing, fresh serial host checks and exact-owned process stop; no global cleanup."
     },
     "tests": {
-      "contract": "tests/test_runtime_control.py"
+      "contract": "git:4f4d285:tests/test_runtime_control.py"
     },
     "handler": "cgi_pipeline.capabilities.pipeline.runtime.handler:release",
     "implementation": {
@@ -13688,7 +13681,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_runtime_control.py",
+        "git:4f4d285:tests/test_runtime_control.py",
         "projects/default/PL274/work/live_parallel/20261015_real_02/cleanup_ACD_20261015_132003_95e0ad/summary.json",
         "projects/default/PL274/work/ysj_workflow_exit_proof.json"
       ]
@@ -13770,7 +13763,7 @@
       "safety": "Starts through the workspace owner and verifies native readiness. Never adopts unrelated processes."
     },
     "tests": {
-      "contract": "tests/test_runtime_control.py"
+      "contract": "git:4f4d285:tests/test_runtime_control.py"
     },
     "handler": "cgi_pipeline.capabilities.pipeline.runtime.handler:start",
     "implementation": {
@@ -13779,7 +13772,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_runtime_control.py"
+        "git:4f4d285:tests/test_runtime_control.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/pipeline/runtime/start/capability.yaml"
@@ -13855,7 +13848,7 @@
       "safety": "Short control path; no scene slot is allocated and no host operation is sent. Only confirmed-dead owners are reclaimed here; live runtimes and GUI sessions are closed by release or gui_session stop."
     },
     "tests": {
-      "contract": "tests/test_runtime_control.py"
+      "contract": "git:4f4d285:tests/test_runtime_control.py"
     },
     "handler": "cgi_pipeline.capabilities.pipeline.runtime.handler:status",
     "implementation": {
@@ -13864,7 +13857,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_runtime_control.py",
+        "git:4f4d285:tests/test_runtime_control.py",
         "projects/default/PL274/work/current_chat_reconnected_proof.json",
         "projects/default/PL274/work/current_chat_ysj_runtime_status.json"
       ]
@@ -13981,7 +13974,7 @@
       "safety": "Generation and worker identity are fenced before closing. No busy runtime is interrupted."
     },
     "tests": {
-      "contract": "tests/test_runtime_control.py"
+      "contract": "git:4f4d285:tests/test_runtime_control.py"
     },
     "handler": "cgi_pipeline.capabilities.pipeline.runtime.handler:stop",
     "implementation": {
@@ -13990,7 +13983,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_runtime_control.py"
+        "git:4f4d285:tests/test_runtime_control.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/pipeline/runtime/stop/capability.yaml"
@@ -14057,7 +14050,7 @@
       "safety": "Read-only transport discovery; it never opens or changes a scene."
     },
     "tests": {
-      "contract": "tests/test_api_catalog_additions.py",
+      "contract": "git:4f4d285:tests/test_api_catalog_additions.py",
       "smoke": "One live session per DCC during the final integration workflow."
     },
     "implementation": {
@@ -14066,7 +14059,7 @@
     "verification": {
       "level": "live_tested",
       "evidence": [
-        "tests/test_maya_port_discovery.py",
+        "git:4f4d285:tests/test_maya_port_discovery.py",
         "audit/api-fead1a89b2bd.json"
       ]
     },
@@ -14220,7 +14213,7 @@
       "safety": "No activation or input injection. Temporary restore changes target visibility and is opt-in, not a guarantee of invisible operation. Desktop screenshots include whatever is actually on screen. Window capture alone does not prove screen occlusion or DCC semantics."
     },
     "tests": {
-      "contract": "tests/test_pipeline_window_capture.py"
+      "contract": "git:4f4d285:tests/test_pipeline_window_capture.py"
     },
     "implementation": {
       "status": "implemented"
@@ -14229,8 +14222,8 @@
       "level": "live_tested",
       "scope": "Windows10 Pro19045 active session: three physical displays including negative-origin portrait, individual/composite PNGs, and existing minimized Chrome restored without activation then re-minimized. Maya non-minimized path retained. HDR, mixed-DPI, locked desktops and other minimized applications remain unverified.",
       "evidence": [
-        "tests/test_pipeline_window_capture.py",
-        "tests/test_pipeline_observation_branches.py",
+        "git:4f4d285:tests/test_pipeline_window_capture.py",
+        "git:4f4d285:tests/test_pipeline_observation_branches.py",
         "projects/default/PL298/.info/operations/api-7bf71a66d8e2/REPORT.md",
         "projects/default/PL298/.info/operations/api-6df90fb0dc76/REPORT.md",
         "projects/default/PL298/work/observe_branches/fresh_acceptance.json",
@@ -14319,7 +14312,7 @@
       "safety": "No scene operations, focus changes, window restore, capture or file writes."
     },
     "tests": {
-      "contract": "tests/test_pipeline_window_capture.py"
+      "contract": "git:4f4d285:tests/test_pipeline_window_capture.py"
     },
     "implementation": {
       "status": "implemented"
@@ -14328,8 +14321,8 @@
       "level": "live_tested",
       "scope": "Windows10 Pro19045 active session with existing Maya/Chrome/ordinary windows and three monitors; physical negative coordinates and portrait dimensions verified through actual WGC capture.",
       "evidence": [
-        "tests/test_pipeline_window_capture.py",
-        "tests/test_pipeline_observation_branches.py",
+        "git:4f4d285:tests/test_pipeline_window_capture.py",
+        "git:4f4d285:tests/test_pipeline_observation_branches.py",
         "audit/api-2a427be75572.json",
         "projects/default/PL298/work/observe_branches/fresh_acceptance.json",
         "projects/default/PL294/work/connected_desktop_receipts.json",
@@ -14425,7 +14418,7 @@
       "safety": "No DCC operation, service restart, broker consumption or caller-provided target path."
     },
     "tests": {
-      "contract": "tests/test_workspace_adoption.py"
+      "contract": "git:4f4d285:tests/test_workspace_adoption.py"
     },
     "handler": "cgi_pipeline.capabilities.pipeline.workspace.adopt.handler:adopt",
     "implementation": {
@@ -14434,7 +14427,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_workspace_adoption.py"
+        "git:4f4d285:tests/test_workspace_adoption.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/pipeline/workspace/adopt/capability.yaml"
@@ -14594,7 +14587,7 @@
       "safety": "No generic overwrite or recursive merge, no DCC mutation, runtime release or automatic allocation policy change. Human scope confirmation is limited to exact unregistered non-CGI Maya or Blender process identities and never overrides readable scene or reference ownership; missing, changed or expired coverage is refused."
     },
     "tests": {
-      "contract": "tests/test_workspace_relocation.py"
+      "contract": "git:4f4d285:tests/test_workspace_relocation.py"
     },
     "handler": "cgi_pipeline.capabilities.pipeline.workspace.relocate.handler:relocate",
     "implementation": {
@@ -14603,7 +14596,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_workspace_relocation.py"
+        "git:4f4d285:tests/test_workspace_relocation.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/pipeline/workspace/relocate/capability.yaml"
@@ -14696,8 +14689,8 @@
       "safety": "只读原场景；保留已有的不同输入；操作无需启动 DCC。"
     },
     "tests": {
-      "contract": "tests/test_scene_stage_api.py",
-      "smoke": "tests/test_scene_session.py"
+      "contract": "git:4f4d285:tests/test_scene_stage_api.py",
+      "smoke": "git:4f4d285:tests/test_scene_session.py"
     },
     "implementation": {
       "status": "implemented"
@@ -14705,7 +14698,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_scene_stage_api.py"
+        "git:4f4d285:tests/test_scene_stage_api.py"
       ]
     },
     "handler": "cgi_pipeline.capabilities.pipeline.workspace.stage_scene.handler:execute",
@@ -14796,7 +14789,7 @@
       "safety": "May mutate the selected editor according to the native method."
     },
     "tests": {
-      "contract": "tests/test_api_catalog_additions.py",
+      "contract": "git:4f4d285:tests/test_api_catalog_additions.py",
       "smoke": "Read-only get_build_status action in the final integration workflow."
     },
     "implementation": {
@@ -14900,7 +14893,7 @@
       "safety": "Can mutate the selected editor. Prefer ue.editor.action.invoke for known native actions."
     },
     "tests": {
-      "contract": "tests/test_api_catalog_additions.py",
+      "contract": "git:4f4d285:tests/test_api_catalog_additions.py",
       "smoke": "Non-destructive UE Python query in the final integration workflow."
     },
     "implementation": {
@@ -14981,7 +14974,7 @@
       "safety": "Preserves world transform and is undoable."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor attach and undo."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:attach_actors_many",
@@ -14991,7 +14984,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/actors_attach_many/capability.yaml"
@@ -15062,7 +15055,7 @@
       "safety": "Destructive but wrapped in editor transaction."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor delete and undo."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:delete_actors",
@@ -15072,7 +15065,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/actors_delete/capability.yaml"
@@ -15143,7 +15136,7 @@
       "safety": "Undoable editor write."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor duplicate and undo."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:duplicate_actors_many",
@@ -15153,7 +15146,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/actors_duplicate_many/capability.yaml"
@@ -15229,7 +15222,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor loaded-level query."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:find_actors",
@@ -15239,7 +15232,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/actors_find/capability.yaml"
@@ -15310,7 +15303,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor actor inspection."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:inspect_actors",
@@ -15320,7 +15313,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/actors_inspect/capability.yaml"
@@ -15391,7 +15384,7 @@
       "safety": "Undoable editor write."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor rename and undo."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:rename_actors",
@@ -15401,7 +15394,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/actors_rename/capability.yaml"
@@ -15472,7 +15465,7 @@
       "safety": "Undoable editor write."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor spawn and undo."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:spawn_actors",
@@ -15482,7 +15475,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/actors_spawn/capability.yaml"
@@ -15553,7 +15546,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor property query."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:get_properties",
@@ -15563,7 +15556,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/properties_get/capability.yaml"
@@ -15634,7 +15627,7 @@
       "safety": "Undoable editor write."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor property set and undo."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:set_properties_many",
@@ -15644,7 +15637,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/properties_set_many/capability.yaml"
@@ -15708,7 +15701,7 @@
       "safety": "Read-only and bounded."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor selection query."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:get_selection",
@@ -15718,7 +15711,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/selection_get/capability.yaml"
@@ -15788,7 +15781,7 @@
       "safety": "Undoable editor state write."
     },
     "tests": {
-      "contract": "tests/test_ue_scene_core_apis.py",
+      "contract": "git:4f4d285:tests/test_ue_scene_core_apis.py",
       "smoke": "UE5 Editor selection set."
     },
     "handler": "cgi_pipeline.capabilities.ue.scene_core:set_selection",
@@ -15798,7 +15791,7 @@
     "verification": {
       "level": "contract_tested",
       "evidence": [
-        "tests/test_ue_scene_core_apis.py"
+        "git:4f4d285:tests/test_ue_scene_core_apis.py"
       ]
     },
     "manifest_path": "src/cgi_pipeline/capabilities/ue/scene/selection_set/capability.yaml"

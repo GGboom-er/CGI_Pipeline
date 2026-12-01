@@ -42,7 +42,7 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: "Known target: query it directly and frame or isolate when authorized. Unknown region: ordinary viewport capture, inspect PNG, native pick, inspect candidates. Use verified only when saved-image consistency or its strict edit guard is required."
   safety: Native candidates are current Maya control hits without historical PNG, depth-order or rendered-pixel certification. Verified geometry also does not certify arbitrary shader/texture/light or final-render ownership.
-tests: {contract: tests/test_maya_scene_observation.py, smoke: Foreground Maya original PNG and explicit-instance pixel matching.}
+tests: {contract: git:4f4d285:tests/test_maya_scene_observation.py, smoke: Foreground Maya original PNG and explicit-instance pixel matching.}
 implementation: {status: implemented}
-verification: {level: live_tested, evidence: [tests/test_maya_scene_observation.py, tests/test_maya_scene_observation_ambiguity.py, projects/default/PL296/work/tests/product_registered_evidence_v4.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_maya_scene_observation.py, git:4f4d285:tests/test_maya_scene_observation_ambiguity.py, projects/default/PL296/work/tests/product_registered_evidence_v4.json]}
 handler: cgi_pipeline.capabilities.maya.scene_observation:pick_pixels

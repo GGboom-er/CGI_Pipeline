@@ -72,5 +72,5 @@ implementation: {status: implemented, module: maya_get_object_info.maya_get_obje
 verification:
   level: live_tested
   scope: Maya2025 isolated background resident; transform output/Orig and direct mesh/camera, zero topology, missing/ambiguous identity, controlled field failure. Not complete geometry/rig validation.
-  evidence: [tests/test_maya_asset_apis.py, projects/default/PL294/outputs/final_observation_v1/ACCEPTANCE.md, projects/default/PL294/work/tests/p8_final_observation_v1/runtime_extended_evidence.json]
+  evidence: [git:4f4d285:tests/test_maya_asset_apis.py, projects/default/PL294/outputs/final_observation_v1/ACCEPTANCE.md, projects/default/PL294/work/tests/p8_final_observation_v1/runtime_extended_evidence.json]
 handler: cgi_pipeline.capabilities.maya.asset.maya_get_object_info.adapter:execute

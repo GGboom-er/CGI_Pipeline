@@ -25,7 +25,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_BATCH_OPERATION_FAILED: Invalid node query or Maya context.}
 recovery: [Reduce max_nodes or correct node patterns.]
 help: {summary: Inspect many Maya nodes in one main-thread call., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Bounded rig-node discovery., safety: Read-only and bounded.}
-tests: {contract: tests/test_scene_batch_apis.py, smoke: Foreground Maya bounded query.}
+tests: {contract: git:4f4d285:tests/test_scene_batch_apis.py, smoke: Foreground Maya bounded query.}
 implementation: {status: implemented, module: maya.scene_batch:inspect_nodes_many}
-verification: {level: live_tested, evidence: [tests/test_scene_batch_apis.py, tests/test_maya_graph_bounds.py, audit/chain-c69daed7.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_scene_batch_apis.py, git:4f4d285:tests/test_maya_graph_bounds.py, audit/chain-c69daed7.json]}
 handler: cgi_pipeline.capabilities.maya.scene_batch:inspect_nodes_many

@@ -51,14 +51,14 @@ help:
   scenario: 转换并打包资产时插在提取材质之后、Maya 赋材之前。普通转换不调用。
   safety: 服务器源及输入 JSON 只读，所有输出限制在当前任务沙盒内。
 tests:
-  contract: tests/test_package_textures.py 验证 manifest 与 canonical adapter 回执。
-  smoke: tests/test_package_textures.py 验证真实样本、去重、同名、缺失与越界。
+  contract: git:4f4d285:tests/test_package_textures.py 验证 manifest 与 canonical adapter 回执。
+  smoke: git:4f4d285:tests/test_package_textures.py 验证真实样本、去重、同名、缺失与越界。
 implementation:
   status: implemented
 verification:
   level: live_tested
   evidence:
-  - tests/test_package_textures.py
+  - git:4f4d285:tests/test_package_textures.py
   - audit/wf-211c7acb.json
   - audit/api-7141842e28eb.json
   - audit/api-dcabccd1570c.json

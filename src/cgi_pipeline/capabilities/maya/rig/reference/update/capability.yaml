@@ -73,9 +73,9 @@ help:
   safety: apply is destructive; preview is the default review step in workflows.
 tests:
   unit:
-  - tests/test_api_registry.py
-  - tests/test_maya_reference_api.py
+  - git:4f4d285:tests/test_api_registry.py
+  - git:4f4d285:tests/test_maya_reference_api.py
   smoke: mayapy with a Maya scene containing one loaded reference.
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_maya_reference_api.py, tests/test_maya_rigging_contracts.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_reference_api.py, git:4f4d285:tests/test_maya_rigging_contracts.py]}
 handler: cgi_pipeline.capabilities.maya.rig.reference.update.handler:execute

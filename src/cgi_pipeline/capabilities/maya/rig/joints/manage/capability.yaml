@@ -56,14 +56,14 @@ help:
   safety: Fail-loud and atomic; input above max_items is rejected before opening the
     undo chunk.
 tests:
-  contract: tests/test_maya_rig_p1_batch2.py
+  contract: git:4f4d285:tests/test_maya_rig_p1_batch2.py
   smoke: Maya 2025.3 foreground create/edit/mirror then undo.
 implementation:
   status: implemented
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_rig_p1_batch2.py
+  - git:4f4d285:tests/test_maya_rig_p1_batch2.py
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
   scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits

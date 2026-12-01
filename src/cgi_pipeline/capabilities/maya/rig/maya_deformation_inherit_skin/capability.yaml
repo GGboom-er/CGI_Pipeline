@@ -113,8 +113,8 @@ help:
   scenario: 先 diagnose_only 产出 ownership 与置信度诊断，再由显式 apply_skin 写入沙盒副本。
   safety: source 与 reference 只读；整批变更在一个 undo chunk 内，临时引用和 proxy 必须清零，apply_skin 只写新的任务沙盒场景。
 tests:
-  contract: tests/test_maya_rigging_contracts.py
+  contract: git:4f4d285:tests/test_maya_rigging_contracts.py
   smoke: Maya 2025 后台真实 rig 的 diagnose_only 与 apply_skin，验证权重归一化、无临时节点和源哈希不变。
 implementation: {status: implemented}
-verification: {level: live_tested, evidence: [tests/test_maya_rigging_contracts.py, audit/api-8a1bff728ae8.json, audit/api-7f0daea68537.json, audit/chain-8f48d7fe.json, audit/api-13b91b458135.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_maya_rigging_contracts.py, audit/api-8a1bff728ae8.json, audit/api-7f0daea68537.json, audit/chain-8f48d7fe.json, audit/api-13b91b458135.json]}
 handler: cgi_pipeline.capabilities.maya.rig.maya_deformation_inherit_skin.adapter:execute

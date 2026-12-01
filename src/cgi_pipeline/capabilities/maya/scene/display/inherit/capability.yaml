@@ -34,6 +34,6 @@ help:
   scenario: Mesh replacement after modeling or skin processing.
   safety: Entire batch preflight and native undo; no scene open/save or ancestor deletion.
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_display_inheritance.py]}
-tests: {contract: tests/test_display_inheritance.py, smoke: Foreground sandbox public API inheritance and undo.}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_display_inheritance.py]}
+tests: {contract: git:4f4d285:tests/test_display_inheritance.py, smoke: Foreground sandbox public API inheritance and undo.}
 handler: cgi_pipeline.capabilities.maya.display_inheritance:inherit

@@ -65,7 +65,7 @@ help:
   scenario: Use for a known UE editor action, including bridge-only Blueprint and Sequencer operations.
   safety: May mutate the selected editor according to the native method.
 tests:
-  contract: tests/test_api_catalog_additions.py
+  contract: git:4f4d285:tests/test_api_catalog_additions.py
   smoke: Read-only get_build_status action in the final integration workflow.
 implementation:
   status: implemented

@@ -53,7 +53,7 @@ help:
   scenario: Controlled MFace graph rewiring.
   safety: Destructive; explicit plugs and bounded edits only.
 tests:
-  contract: tests/test_scene_batch_apis.py
+  contract: git:4f4d285:tests/test_scene_batch_apis.py
   smoke: Foreground Maya atomic connect and undo.
 implementation:
   status: implemented
@@ -61,7 +61,7 @@ implementation:
 verification:
   level: live_tested
   evidence:
-  - tests/test_scene_batch_apis.py
+  - git:4f4d285:tests/test_scene_batch_apis.py
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
   scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits

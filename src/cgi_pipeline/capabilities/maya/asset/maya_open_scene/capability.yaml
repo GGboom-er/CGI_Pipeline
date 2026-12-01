@@ -74,14 +74,14 @@ help:
 tests:
   contract: api.registry loads this manifest and validates file_path/new_scene/force
     before dispatch.
-  smoke: tests/test_maya_open_scene.py 覆盖沙盒打开、新建、拒绝越界路径、格式、缺失文件和 force=false。
+  smoke: git:4f4d285:tests/test_maya_open_scene.py 覆盖沙盒打开、新建、拒绝越界路径、格式、缺失文件和 force=false。
 implementation:
   status: implemented
   module: maya_open_scene.maya_open_scene
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_open_scene.py
+  - git:4f4d285:tests/test_maya_open_scene.py
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
   scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits

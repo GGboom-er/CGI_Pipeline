@@ -359,7 +359,7 @@ python tools/proxy_rig_report.py --build BUILD.json --before BEFORE.json --after
 列表或overall）、check、problem、cause、action、views、state（open/resolved）。
 问题/原因/处理限72/96/96字；失败须有问题项，未解决问题不能搭配检查通过。
 阅图标签必须真实存在，缺少必需视图或未审查仍待审查。正常填写须实际看图，不能填造。
-代码只检查声明与前置，不证明模型理解了图片。回归入口：`tests/test_proxy_delivery_review.py`。
+代码只检查声明与前置，不证明模型理解了图片。历史回归：`git:4f4d285:tests/test_proxy_delivery_review.py`。
 
 部位默认单图全宽，支持前后切换、并排和原尺寸放大，不压缩原图。查看共用
 `scene_inspection_style.inspection_style`，一批截图只设置一次材质/线框、平滑线框、
@@ -385,8 +385,8 @@ python tools/proxy_rig_report.py --build BUILD.json --before BEFORE.json --after
 变化或异常回归；不能因Reduce使用保留参数就保证没有UV拉伸或材质指派问题。
 此次首次全角色/共享API接线仍按算子变更回归执行施工深比较；日常精简检查模式尚未上线，不能把目标口径写成已实现。最终复开使用 verify_delivery.verify 单次批查，不重新求解；report.write_delivery 将已核对的前后三视图嵌入一个 HTML。
 
-验证入口：`tests/test_proxy_rig_workflow.py`、`tests/test_proxy_mesh_ops.py`、
-`tests/test_dair_skin_engine.py`，以及实际公开前台构建回执；单元测试不代替宿主验收。
+历史回归证据：`git:4f4d285:tests/test_proxy_rig_workflow.py`、`git:4f4d285:tests/test_proxy_mesh_ops.py`、
+`git:4f4d285:tests/test_dair_skin_engine.py`，以及实际公开前台构建回执；单元测试不代替宿主验收。
 
 ## 共用步骤接口
 

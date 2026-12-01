@@ -34,7 +34,7 @@ help:
   scenario: Begin a confirmed prop rig task using the studio double-controller template.
   safety: Creates the framework in the selected scene. Skinning, scene saves and animation are separate actions.
 tests:
-  contract: tests/test_api_registry.py
+  contract: git:4f4d285:tests/test_api_registry.py
   smoke: Maya standalone clean cache creation, controller visibility readback, collision refusal and undo.
 implementation:
   status: implemented

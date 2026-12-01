@@ -39,7 +39,7 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Bounded joint scale normalization during rig preparation.
   safety: No selection fallback or scene-wide traversal; production acceptance remains separate from system verification.
-tests: {contract: tests/test_toolbox_api.py, smoke: DCC/maya/environment/maya_toolbox_smoke.py}
+tests: {contract: git:4f4d285:tests/test_toolbox_api.py, smoke: DCC/maya/environment/maya_toolbox_smoke.py}
 implementation: {status: implemented}
-verification: {level: live_tested, evidence: [tests/test_toolbox_api.py, DCC/maya/environment/maya_toolbox_smoke.py, runtime/pl245/cold_acceptance/mcp_workflow.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_toolbox_api.py, DCC/maya/environment/maya_toolbox_smoke.py, runtime/pl245/cold_acceptance/mcp_workflow.json]}
 handler: cgi_pipeline.capabilities.maya.toolbox_api:execute

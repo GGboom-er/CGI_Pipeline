@@ -35,14 +35,14 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Find a Maya, Blender, Houdini or Unreal window without activating it.
   safety: No scene operations, focus changes, window restore, capture or file writes.
-tests: {contract: tests/test_pipeline_window_capture.py}
+tests: {contract: git:4f4d285:tests/test_pipeline_window_capture.py}
 implementation: {status: implemented}
 verification:
   level: live_tested
   scope: Windows10 Pro19045 active session with existing Maya/Chrome/ordinary windows and three monitors; physical negative coordinates and portrait dimensions verified through actual WGC capture.
   evidence:
-  - tests/test_pipeline_window_capture.py
-  - tests/test_pipeline_observation_branches.py
+  - git:4f4d285:tests/test_pipeline_window_capture.py
+  - git:4f4d285:tests/test_pipeline_observation_branches.py
   - audit/api-2a427be75572.json
   - projects/default/PL298/work/observe_branches/fresh_acceptance.json
   - projects/default/PL294/work/connected_desktop_receipts.json

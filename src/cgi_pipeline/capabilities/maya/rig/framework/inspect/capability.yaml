@@ -33,7 +33,7 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Identify framework evidence and compare stable rig hierarchy snapshots.
   safety: Read-only, bounded, and deterministic; candidate evidence is not treated as authoritative framework ownership.
-tests: {contract: tests/test_maya_rig_p1_batch2.py, smoke: Maya 2025.3 foreground read-only snapshot.}
+tests: {contract: git:4f4d285:tests/test_maya_rig_p1_batch2.py, smoke: Maya 2025.3 foreground read-only snapshot.}
 implementation: {status: implemented}
-verification: {level: live_tested, evidence: [tests/test_maya_rig_p1_batch2.py, audit/2026-08-30/api-e77bc0a2a51b.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_maya_rig_p1_batch2.py, audit/2026-08-30/api-e77bc0a2a51b.json]}
 handler: cgi_pipeline.capabilities.maya.rig.rig_p1:inspect_framework

@@ -48,7 +48,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_RIG_DRIVEN_KEYS_MANAGE_FAILED: "Validation, native key creation, relationship readback, or rollback failed."}
 recovery: [Use numeric existing plugs and a complete rectangular values matrix.]
 help: {summary: Create, inspect, or remove explicit Maya driven-key relationships., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Build pose and control relationships without temporary setAttr state changes., safety: Removal deletes only anim curves proven to connect the requested driver and driven plugs.}
-tests: {contract: tests/test_maya_rig_p1_batch3.py, smoke: Maya 2025.3 foreground create/query/remove then undo.}
+tests: {contract: git:4f4d285:tests/test_maya_rig_p1_batch3.py, smoke: Maya 2025.3 foreground create/query/remove then undo.}
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_maya_rig_p1_batch3.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_rig_p1_batch3.py]}
 handler: cgi_pipeline.capabilities.maya.rig.rig_relationship_ops:manage_driven_keys

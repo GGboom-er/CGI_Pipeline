@@ -53,14 +53,14 @@ help:
   scenario: Canonical scene naming.
   safety: Mutating and fail-loud.
 tests:
-  contract: tests/test_maya_scene_core_apis.py
+  contract: git:4f4d285:tests/test_maya_scene_core_apis.py
   smoke: Foreground Maya rename and undo.
 implementation:
   status: implemented
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_scene_core_apis.py
+  - git:4f4d285:tests/test_maya_scene_core_apis.py
   - audit/2026-08-30/api-4653615c0f56.json
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md

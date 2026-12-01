@@ -36,11 +36,11 @@ help:
   scenario: Mark bare-skin shoulder, wrist, finger or toe sections in the current model; compare actual Fit at the same pose.
   safety: "Matches describe geometry, not pose behavior or anatomical approval. A null roll indicates an undefined projected transverse axis."
 tests:
-  contract: tests/test_fit_volume_blocks.py
+  contract: git:4f4d285:tests/test_fit_volume_blocks.py
   smoke: Foreground Sun Wukong bare section and optional native Fit comparison.
 implementation:
   status: implemented
 verification:
   level: contract_tested
-  evidence: [tests/test_fit_volume_blocks.py]
+  evidence: [git:4f4d285:tests/test_fit_volume_blocks.py]
 handler: cgi_pipeline.capabilities.maya.fit_volume_blocks:fit_volume_blocks

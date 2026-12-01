@@ -56,9 +56,9 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Save a resident workspace snapshot, inspect the actual artifact and reported clean_state, then separately decide whether release or explicit discard is appropriate.
   safety: Writes only CGI projects/runs targets after protected-path checks. Existing files are not overwritten. Save and release are separate operations.
-tests: {contract: tests/test_blender_save_scene.py, concurrency: tests/test_scene_files.py}
+tests: {contract: git:4f4d285:tests/test_blender_save_scene.py, concurrency: git:4f4d285:tests/test_scene_files.py}
 handler: cgi_pipeline.capabilities.blender.asset.save_scene.save_scene:execute
 implementation: {status: implemented}
 verification:
   level: live_tested
-  evidence: [tests/test_blender_save_scene.py, tests/test_scene_files.py, projects/default/PL274/work/live_parallel/20261015_real_02/cleanup_ACD_20261015_132003_95e0ad/summary.json]
+  evidence: [git:4f4d285:tests/test_blender_save_scene.py, git:4f4d285:tests/test_scene_files.py, projects/default/PL274/work/live_parallel/20261015_real_02/cleanup_ACD_20261015_132003_95e0ad/summary.json]

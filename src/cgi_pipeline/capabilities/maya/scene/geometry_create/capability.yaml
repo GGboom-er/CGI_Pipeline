@@ -75,14 +75,14 @@ help:
   scenario: Full-model rig authoring and lossless array round trips through registered
     capabilities.
 tests:
-  contract: tests/test_binding_api_repair.py
+  contract: git:4f4d285:tests/test_binding_api_repair.py
   smoke: PL342 isolated Maya2025.3 full-model public API validation.
 implementation:
   status: implemented
 verification:
   level: live_tested
   evidence:
-  - tests/test_binding_api_repair.py
+  - git:4f4d285:tests/test_binding_api_repair.py
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
   scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits

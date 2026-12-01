@@ -32,7 +32,7 @@ help:
   summary: Inspect, migrate and safely clean a character's reusable static reduction caches without launching Maya.
   usage: 'execute_api(pipeline.rig.proxy_cache, project=ysj, params={character,action:inspect})'
   safety: Full content keys remain unchanged; cache holds no binding data; retained versions and recipes protect their entries.
-tests: {contract: tests/test_proxy_cache_management.py}
+tests: {}
 handler: cgi_pipeline.capabilities.pipeline.proxy_cache.handler:execute
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_proxy_cache_management.py]}
+verification: {level: untested, evidence: []}

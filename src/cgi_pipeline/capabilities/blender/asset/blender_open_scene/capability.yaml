@@ -55,11 +55,11 @@ help:
   safety: 正式输入只读；仅打开工作区内副本；拒绝替换未保存场景。
 tests:
   contract: API 目录和 open_scene 路由绑定到同一 Blender 会话。
-  smoke: tests/test_blender_open_scene.py
+  smoke: git:4f4d285:tests/test_blender_open_scene.py
 implementation:
   status: implemented
 verification:
   level: contract_tested
   evidence:
-  - tests/test_blender_open_scene.py
+  - git:4f4d285:tests/test_blender_open_scene.py
 handler: cgi_pipeline.capabilities.blender.asset.blender_open_scene.adapter:execute

@@ -83,5 +83,5 @@ tests:
   contract: api.registry loads this manifest and api.runner validates its receipt.
   smoke: 代表性 workflow 统一验收。
 implementation: {status: implemented, module: maya_select_objects.maya_select_objects}
-verification: {level: contract_tested, evidence: [tests/test_maya_asset_apis.py, tests/test_maya_scene_view.py, tests/test_status_contract.py, projects/default/PL296/work/tests/product_registered_evidence_v6.json, projects/default/PL296/work/tests/fresh_context_v1/raw_receipts.json, projects/default/PL295/work/tests/proxy_chain/ACCEPTANCE.md]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_asset_apis.py, git:4f4d285:tests/test_maya_scene_view.py, git:4f4d285:tests/test_status_contract.py, projects/default/PL296/work/tests/product_registered_evidence_v6.json, projects/default/PL296/work/tests/fresh_context_v1/raw_receipts.json, projects/default/PL295/work/tests/proxy_chain/ACCEPTANCE.md]}
 handler: cgi_pipeline.capabilities.maya.asset.maya_select_objects.adapter:execute

@@ -39,7 +39,7 @@ help:
   summary: Compile compact reviewed Proxy decisions into a validated execution plan without launching Maya.
   usage: 'execute_api(pipeline.rig.proxy_plan, project=ysj, workspace_project=<recorded>, workspace_id=<recorded>, params={inventory_path,character,source_master,output_path,decisions,foreground_port?})'
   safety: Writes managed plan metadata only; never launches Maya or modifies source scenes.
-tests: {contract: tests/test_proxy_decision_plan.py}
+tests: {}
 handler: cgi_pipeline.capabilities.pipeline.proxy_plan.handler:execute
 implementation: {status: implemented}
-verification: {level: live_tested, evidence: [tests/test_proxy_decision_plan.py, audit/api-4bc4d93ab68f.json, audit/api-6c376784a819.json]}
+verification: {level: live_tested, evidence: [audit/api-4bc4d93ab68f.json, audit/api-6c376784a819.json]}

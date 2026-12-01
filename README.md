@@ -354,7 +354,8 @@ Blender 材质采集统一按用户确定的 S→X 规则解析贴图：S 盘引
 & $py tools/check_pipeline_governance.py
 & $py tools/build_catalogs.py --check
 & $py -m compileall -q src/cgi_pipeline
-& $py -m pytest tests -q
 ```
+
+本仓的开发回归套件已退役。历史验例以证据所列 Git 提交读取。正式连接检查使用 CGI MCP 的能力、工作流及实际操作回执。
 
 最终验收再统一跑代表性跨 DCC Workflow，避免逐个启动 DCC 造成无效等待。

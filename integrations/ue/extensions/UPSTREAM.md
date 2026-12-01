@@ -1,39 +1,24 @@
 # Upstream Attribution
 
-`ue-mcp/` 是第三方上游的**独立 git 仓库**，按 Blender 侧 `integrations/blender/extensions/`
-的约定收在本适配器目录内，只统一位置、不并入 CGI_Pipeline 版本树。
+`UE_MCP_Bridge` 由目标 Unreal 工程加载。第三方插件与本仓的 CGI 客户端分别维护。
 
 - Source: https://github.com/db-lyon/ue-mcp
-- Version: 1.1.36 (`90c2207`)
-- 采用其 C++ 插件 `UE_MCP_Bridge` 0.3.0，注册 725 个 method（61 个 handler 文件）
+- 初始接入记录：上游 1.1.36（`90c2207`），C++ 插件 `UE_MCP_Bridge` 0.3.0。
 
-与 Blender 侧一致：两者都直接使用上游完整实现。UE 使用其 C++ 插件，因为它提供蓝图图
-编写、材质、关卡、动画、VFX、地形、PCG、Sequencer 等成套子系统能力。
-
-## 更新方式
-
-独立仓，照常拉取上游：
-
-```
-git -C integrations/ue/extensions/ue-mcp pull
-```
-
-CGI_Pipeline 的 `.gitignore` 排除本目录下的嵌套仓，避免仓中仓。
+UE 使用该 C++ 插件提供的编辑器方法。当前可调用的方法随目标工程所加载的插件版本而定。
 
 ## 调用链
 
 ```
-Claude → cgi_pipeline MCP → [WebSocket] → UE_MCP_Bridge (C++) → UE
+MCP 客户端 → CGI Pipeline MCP → UE_MCP_Bridge → Unreal Editor
 ```
 
 `src/cgi_pipeline/hosts/ue/foreground_client.py` 读 `<uproject>/Saved/UE_MCP_Bridge/port.json`
 锁文件拿端口，直连插件的原生 method。
 
-通过 `execute_api(ue.editor.action.invoke, params={port, method, arguments})` 调用原生 method；`method` 使用插件的原生 method 名，`arguments` 使用插件侧的原生参数名。
-
-`node` 运行时是三套 DCC 共享的，在 `Tools/_managed/node/`，由 `NOTES_NODE_PATH`
-指定；UE 侧不使用它。
+从 `list_sessions(host="ue")` 绑定目标会话。用 `api_help("ue.editor.action.invoke")`
+读取当前契约，再通过 `invoke_editor` 传入会话、原生方法名和参数。
 
 ## License
 
-上游为 MIT，许可原文见 `ue-mcp/LICENSE`。本目录不复制其正文，避免与上游漂移。
+许可证原文随上游项目提供。

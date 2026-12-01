@@ -65,12 +65,12 @@ help:
   scenario: 给 Blender 或 Maya 的 open_scene 准备工作区副本。
   safety: 只读原场景；保留已有的不同输入；操作无需启动 DCC。
 tests:
-  contract: tests/test_scene_stage_api.py
-  smoke: tests/test_scene_session.py
+  contract: git:4f4d285:tests/test_scene_stage_api.py
+  smoke: git:4f4d285:tests/test_scene_session.py
 implementation:
   status: implemented
 verification:
   level: contract_tested
   evidence:
-  - tests/test_scene_stage_api.py
+  - git:4f4d285:tests/test_scene_stage_api.py
 handler: cgi_pipeline.capabilities.pipeline.workspace.stage_scene.handler:execute

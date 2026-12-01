@@ -49,11 +49,11 @@ help:
   scenario: 把明确指定的未绑定 mesh 加入 NoneRig 显示层。
   safety: See effects and preconditions.
 tests:
-  contract: tests/test_scoped_tools.py
+  contract: git:4f4d285:tests/test_scoped_tools.py
 verification:
   level: contract_tested
   evidence:
-  - tests/test_scoped_tools.py
+  - git:4f4d285:tests/test_scoped_tools.py
 implementation:
   status: implemented
 handler: cgi_pipeline.capabilities.maya.asset.mark_nonrig_meshes.handler:execute

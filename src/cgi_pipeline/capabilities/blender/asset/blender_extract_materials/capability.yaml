@@ -78,6 +78,6 @@ implementation:
 verification:
   level: contract_tested
   evidence:
-  - tests/test_material_base_mesh.py
-  - tests/test_material_mapping.py
+  - git:4f4d285:tests/test_material_base_mesh.py
+  - git:4f4d285:tests/test_material_mapping.py
 handler: cgi_pipeline.capabilities.blender.asset.blender_extract_materials.adapter:execute

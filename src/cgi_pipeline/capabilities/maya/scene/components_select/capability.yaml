@@ -35,7 +35,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_SCENE_OPERATION_FAILED: "Invalid source, action, component type or Maya context."}
 recovery: [Failures after selection attempt restore the previous selection immediately., Restore output.recovery.selection with maya.scene.selection.set after a successful call when rollback is needed.]
 help: {summary: "Convert explicit Maya objects or components and select a bounded result.", usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: "Select mesh vertices, edges, faces, UVs or vertex-faces without arbitrary code.", safety: "Selection-only mutation; returns the previous selection for explicit recovery."}
-tests: {contract: tests/test_maya_scene_p1_batch2.py, smoke: "Foreground Maya component conversion and selection restore."}
+tests: {contract: git:4f4d285:tests/test_maya_scene_p1_batch2.py, smoke: "Foreground Maya component conversion and selection restore."}
 implementation: {status: implemented, module: maya.scene_components_measurements:select_components}
-verification: {level: contract_tested, evidence: [tests/test_maya_scene_p1_batch2.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_scene_p1_batch2.py]}
 handler: cgi_pipeline.capabilities.maya.scene_components_measurements:select_components

@@ -160,12 +160,7 @@ Alembic archive 自带的顶层 `ABC` 只属于文件容器，不属于业务 DA
 普通门禁：
 
 - `python tools/verify_mcp_contract.py`
-- `python tests/test_compare_result_contract.py`
-- `python tests/test_sync_action_dispatch.py`
-- `python tests/test_pipeline_compare.py`
-- `python tests/test_rig_sync_profile.py`
-- `python tests/test_workflow_input_contract.py`
-- `python tests/test_docs_knowledge_contract.py`
+- 开发回归套件已退役，历史验例见 Git 提交 `4f4d285`。当前验证使用能力目录、治理检查与正式 CGI MCP 的工作流回执。
 
 真实资产验证：
 

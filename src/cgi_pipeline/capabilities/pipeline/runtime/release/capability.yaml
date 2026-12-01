@@ -52,9 +52,9 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Save owned scenes then release capacity; explicitly discard to recover a confirmed dead owner while preserving LOST binding and unknown operation outcomes.
   safety: Per-slot nonblocking lifecycle lock, generation fencing, fresh serial host checks and exact-owned process stop; no global cleanup.
-tests: {contract: tests/test_runtime_control.py}
+tests: {contract: git:4f4d285:tests/test_runtime_control.py}
 handler: cgi_pipeline.capabilities.pipeline.runtime.handler:release
 implementation: {status: implemented}
 verification:
   level: live_tested
-  evidence: [tests/test_runtime_control.py, projects/default/PL274/work/live_parallel/20261015_real_02/cleanup_ACD_20261015_132003_95e0ad/summary.json, projects/default/PL274/work/ysj_workflow_exit_proof.json]
+  evidence: [git:4f4d285:tests/test_runtime_control.py, projects/default/PL274/work/live_parallel/20261015_real_02/cleanup_ACD_20261015_132003_95e0ad/summary.json, projects/default/PL274/work/ysj_workflow_exit_proof.json]

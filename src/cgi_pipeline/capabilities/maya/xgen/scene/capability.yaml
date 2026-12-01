@@ -30,7 +30,7 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: XGen curve structure preparation and final hair cache publishing.
   safety: "Explicit selected scope. Original records and existing export roots/files are never overwritten."
-tests: {contract: tests/test_xgen_api.py, smoke: PL227 Maya foreground structure roundtrip.}
+tests: {contract: git:4f4d285:tests/test_xgen_api.py, smoke: PL227 Maya foreground structure roundtrip.}
 implementation: {status: implemented}
-verification: {level: live_tested, evidence: [tests/test_xgen_api.py, "audit/2026-09-16/api-aba0cd288393.json"]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_xgen_api.py, "audit/2026-09-16/api-aba0cd288393.json"]}
 handler: cgi_pipeline.capabilities.maya.xgen_api:execute

@@ -113,9 +113,9 @@ implementation: {status: implemented}
 verification:
   level: contract_tested
   evidence:
-  - tests/test_maya_rigging_contracts.py
-  - tests/test_ng_skin_engine.py
-  - tests/test_dair_skin_engine.py
+  - git:4f4d285:tests/test_maya_rigging_contracts.py
+  - git:4f4d285:tests/test_ng_skin_engine.py
+  - git:4f4d285:tests/test_dair_skin_engine.py
   - projects/default/PL295/work/tests/skin_cleanup/ACCEPTANCE.md
   - projects/default/PL295/work/tests/skin_cleanup/public_state_9e698583aa.json
   - projects/default/PL295/work/tests/skin_cleanup/public_state_838a413ed7.json

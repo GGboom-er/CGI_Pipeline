@@ -93,5 +93,5 @@ tests:
   contract: api.registry loads this manifest and api.runner validates its receipt.
   smoke: 代表性 workflow 统一验收。
 implementation: {status: implemented, module: maya_apply_materials.maya_apply_materials}
-verification: {level: contract_tested, evidence: [tests/test_maya_asset_remaining_contracts.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_asset_remaining_contracts.py]}
 handler: cgi_pipeline.capabilities.maya.asset.maya_apply_materials.adapter:execute

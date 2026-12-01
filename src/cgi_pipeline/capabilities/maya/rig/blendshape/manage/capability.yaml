@@ -42,7 +42,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_RIG_BLENDSHAPE_MANAGE_FAILED: "Validation, native mutation, readback, or rollback failed."}
 recovery: [Correct topology and paths, then retry the complete action.]
 help: {summary: Create and edit bounded native Maya blendShape targets without selection state., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Build facial or corrective shape deformation through one reusable API., safety: Every mutation is one rollback-capable Maya undo chunk.}
-tests: {contract: tests/test_maya_rig_p1_batch3.py, smoke: Maya 2025.3 foreground create/add/set/remove then undo.}
+tests: {contract: git:4f4d285:tests/test_maya_rig_p1_batch3.py, smoke: Maya 2025.3 foreground create/add/set/remove then undo.}
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_maya_rig_p1_batch3.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_rig_p1_batch3.py]}
 handler: cgi_pipeline.capabilities.maya.rig.rig_deformation_ops:manage_blendshape

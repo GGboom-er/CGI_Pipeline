@@ -36,9 +36,9 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Inspect active, draining or lost runtimes and GUI sessions before finishing a task; dead owners are freed without approval.
   safety: Short control path; no scene slot is allocated and no host operation is sent. Only confirmed-dead owners are reclaimed here; live runtimes and GUI sessions are closed by release or gui_session stop.
-tests: {contract: tests/test_runtime_control.py}
+tests: {contract: git:4f4d285:tests/test_runtime_control.py}
 handler: cgi_pipeline.capabilities.pipeline.runtime.handler:status
 implementation: {status: implemented}
 verification:
   level: live_tested
-  evidence: [tests/test_runtime_control.py, projects/default/PL274/work/current_chat_reconnected_proof.json, projects/default/PL274/work/current_chat_ysj_runtime_status.json]
+  evidence: [git:4f4d285:tests/test_runtime_control.py, projects/default/PL274/work/current_chat_reconnected_proof.json, projects/default/PL274/work/current_chat_ysj_runtime_status.json]

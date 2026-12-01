@@ -41,7 +41,7 @@ help:
   usage: Pass the host and worker_id from start with its workspace and runtime identity.
   scenario: Close Blender while continuing in Maya in the same workspace.
   safety: Generation and worker identity are fenced before closing. No busy runtime is interrupted.
-tests: {contract: tests/test_runtime_control.py}
+tests: {contract: git:4f4d285:tests/test_runtime_control.py}
 handler: cgi_pipeline.capabilities.pipeline.runtime.handler:stop
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_runtime_control.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_runtime_control.py]}

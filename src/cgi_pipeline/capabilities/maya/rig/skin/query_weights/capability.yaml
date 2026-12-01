@@ -94,7 +94,7 @@ help:
   scenario: Full-model rig authoring and lossless array round trips through registered
     capabilities.
 tests:
-  contract: tests/test_api_catalog_additions.py
+  contract: git:4f4d285:tests/test_api_catalog_additions.py
   smoke: Read-only query against a skinned test mesh in the final Maya integration
     check.
 implementation:
@@ -102,10 +102,10 @@ implementation:
 verification:
   level: contract_tested
   evidence:
-  - tests/test_skin_cluster_tools.py
-  - tests/test_maya_p1_apis.py
-  - tests/test_maya_skin_copy_weights.py
-  - tests/test_maya_rigging_contracts.py
+  - git:4f4d285:tests/test_skin_cluster_tools.py
+  - git:4f4d285:tests/test_maya_p1_apis.py
+  - git:4f4d285:tests/test_maya_skin_copy_weights.py
+  - git:4f4d285:tests/test_maya_rigging_contracts.py
   scope: SkinClusterTools consolidation; real Maya acceptance is recorded separately
     after testing.
 handler: cgi_pipeline.capabilities.maya.rig.skin.query_weights.handler:execute

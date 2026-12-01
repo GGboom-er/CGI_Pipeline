@@ -29,7 +29,7 @@ material; registering them as runnable packages would falsely imply deployment.
 2. Review the diff from the pinned commit before changing any lock.
 3. Update the full commit, commit date, and license Git blob IDs together.
 4. Refresh the local license/notice copy from the pinned commit.
-5. Run `pytest tests/test_maya_upstream_registry.py -q`.
+5. Check the reconciled inventory against the capability catalog. The retired registry test is recorded at `git:4f4d285:tests/test_maya_upstream_registry.py`.
 
 CGI remains the sole MCP surface. Adopted operations must still become normal
 CGI capability manifests and pass the existing catalog, executor, receipt, and

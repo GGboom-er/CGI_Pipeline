@@ -27,7 +27,7 @@ statuses: [SUCCESS, PARTIAL, ERROR]
 errors: {BLENDER_SCENE_CORE_OPERATION_FAILED: Invalid object type collection parent or context.}
 recovery: [Correct item definitions then retry.]
 help: {summary: Create bounded Blender objects without UI operators., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Create scene data blocks and objects., safety: Writes the current scene and should run inside the host transaction.}
-tests: {contract: tests/test_blender_scene_core_apis.py}
+tests: {contract: git:4f4d285:tests/test_blender_scene_core_apis.py}
 handler: cgi_pipeline.capabilities.blender.scene_core:create_nodes
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_blender_scene_core_apis.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_blender_scene_core_apis.py]}

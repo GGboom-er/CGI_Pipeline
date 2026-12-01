@@ -65,8 +65,8 @@ help:
   scenario: "Resolve exact target identity first. Use an authorized explicit-panel frame if needed, acquire grounding, and open the original PNG. Pixel-pick verifies the observed region before a guarded edit; keep the same camera/frame/display for after-image comparison. Projection alone is not visibility."
   safety: 具体副作用见本契约 effects；运行上下文、路径与恢复边界见 docs/architecture/pipeline_runtime_contract_v1.md。
 tests:
-  contract: tests/test_maya_capture_observation.py and tests/test_maya_asset_high_value_contracts.py
+  contract: git:4f4d285:tests/test_maya_capture_observation.py and git:4f4d285:tests/test_maya_asset_high_value_contracts.py
   smoke: Maya2025.3 foreground viewport/window capture; open PNG and compare before/after scene and view state.
 implementation: {status: implemented, module: maya_capture_viewport.maya_capture_viewport}
-verification: {level: live_tested, evidence: [tests/test_maya_capture_observation.py, tests/test_maya_capture_grounding.py, projects/default/PL294/work/visual_api_final_receipts.json, projects/default/PL296/work/tests/product_registered_evidence_v3.json, projects/default/PL296/work/tests/product_registered_evidence_v4.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_maya_capture_observation.py, git:4f4d285:tests/test_maya_capture_grounding.py, projects/default/PL294/work/visual_api_final_receipts.json, projects/default/PL296/work/tests/product_registered_evidence_v3.json, projects/default/PL296/work/tests/product_registered_evidence_v4.json]}
 handler: cgi_pipeline.capabilities.maya.asset.maya_capture_viewport.adapter:execute

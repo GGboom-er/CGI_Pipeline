@@ -121,16 +121,16 @@ help:
   scenario: Reuse skinning between compatible meshes without custom one-off code.
   safety: Target bind and weight copy share one rollback-capable undo chunk.
 tests:
-  contract: tests/test_maya_skin_copy_weights.py
+  contract: git:4f4d285:tests/test_maya_skin_copy_weights.py
   smoke: Maya 2025.3 foreground copy/mirror and undo on disposable meshes.
 implementation:
   status: implemented
 verification:
   level: contract_tested
   evidence:
-  - tests/test_skin_cluster_tools.py
-  - tests/test_maya_p1_apis.py
-  - tests/test_maya_skin_copy_weights.py
+  - git:4f4d285:tests/test_skin_cluster_tools.py
+  - git:4f4d285:tests/test_maya_p1_apis.py
+  - git:4f4d285:tests/test_maya_skin_copy_weights.py
   scope: SkinClusterTools consolidation; real Maya acceptance is recorded separately
     after testing.
 handler: cgi_pipeline.capabilities.maya.rig.skin.copy_weights:copy_weights

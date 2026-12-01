@@ -94,16 +94,16 @@ help:
   scenario: Build or remove native Maya skin deformation without ad hoc code execution.
   safety: The scene mutation uses one Maya undo chunk.
 tests:
-  contract: tests/test_maya_p1_apis.py
+  contract: git:4f4d285:tests/test_maya_p1_apis.py
   smoke: Foreground bind and undo on disposable geometry.
 implementation:
   status: implemented
 verification:
   level: contract_tested
   evidence:
-  - tests/test_skin_cluster_tools.py
-  - tests/test_maya_p1_apis.py
-  - tests/test_maya_skin_copy_weights.py
+  - git:4f4d285:tests/test_skin_cluster_tools.py
+  - git:4f4d285:tests/test_maya_p1_apis.py
+  - git:4f4d285:tests/test_maya_skin_copy_weights.py
   scope: SkinClusterTools consolidation; real Maya acceptance is recorded separately
     after testing.
 handler: cgi_pipeline.capabilities.maya.rig.skin.core:bind_skin

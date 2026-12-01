@@ -51,12 +51,12 @@ help:
   scenario: Verify an MFace graph edit changed only intended nodes and edges.
   safety: Read-only comparison.
 tests:
-  contract: tests/test_scene_batch_apis.py
+  contract: git:4f4d285:tests/test_scene_batch_apis.py
   smoke: Compare two bounded snapshots.
 implementation:
   status: implemented
   module: pipeline.graph.validate_delta.handler:execute
 verification:
   level: contract_tested
-  evidence: [tests/test_scene_batch_apis.py]
+  evidence: [git:4f4d285:tests/test_scene_batch_apis.py]
 handler: cgi_pipeline.capabilities.pipeline.graph.validate_delta.handler:execute

@@ -72,14 +72,14 @@ help:
   usage: 'Window: params={hwnd, expected_pid, expected_process_started_at, minimized_policy: restore}; displays: params={scope: desktop, expected_monitors: discovery.monitors, combine: true}. Default scope is window and all three identity fields are required for it.'
   scenario: Observe occluded or explicitly permitted minimized windows; inspect one/all monitors and the actual composited desktop without switching apps.
   safety: No activation or input injection. Temporary restore changes target visibility and is opt-in, not a guarantee of invisible operation. Desktop screenshots include whatever is actually on screen. Window capture alone does not prove screen occlusion or DCC semantics.
-tests: {contract: tests/test_pipeline_window_capture.py}
+tests: {contract: git:4f4d285:tests/test_pipeline_window_capture.py}
 implementation: {status: implemented}
 verification:
   level: live_tested
   scope: 'Windows10 Pro19045 active session: three physical displays including negative-origin portrait, individual/composite PNGs, and existing minimized Chrome restored without activation then re-minimized. Maya non-minimized path retained. HDR, mixed-DPI, locked desktops and other minimized applications remain unverified.'
   evidence:
-  - tests/test_pipeline_window_capture.py
-  - tests/test_pipeline_observation_branches.py
+  - git:4f4d285:tests/test_pipeline_window_capture.py
+  - git:4f4d285:tests/test_pipeline_observation_branches.py
   - projects/default/PL298/.info/operations/api-7bf71a66d8e2/REPORT.md
   - projects/default/PL298/.info/operations/api-6df90fb0dc76/REPORT.md
   - projects/default/PL298/work/observe_branches/fresh_acceptance.json

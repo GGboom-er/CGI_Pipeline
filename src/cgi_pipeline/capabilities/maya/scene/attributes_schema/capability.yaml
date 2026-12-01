@@ -53,14 +53,14 @@ help:
   scenario: Define controller or pipeline metadata before setting values.
   safety: Fail-loud and atomic; built-in attributes cannot be deleted.
 tests:
-  contract: tests/test_maya_scene_p2.py
+  contract: git:4f4d285:tests/test_maya_scene_p2.py
   smoke: Foreground add/delete on a disposable transform followed by undo.
 implementation:
   status: implemented
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_scene_p2.py
+  - git:4f4d285:tests/test_maya_scene_p2.py
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
   scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits

@@ -34,7 +34,7 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Allocate a DCC for a workspace before sending scene operations.
   safety: Starts through the workspace owner and verifies native readiness. Never adopts unrelated processes.
-tests: {contract: tests/test_runtime_control.py}
+tests: {contract: git:4f4d285:tests/test_runtime_control.py}
 handler: cgi_pipeline.capabilities.pipeline.runtime.handler:start
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_runtime_control.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_runtime_control.py]}

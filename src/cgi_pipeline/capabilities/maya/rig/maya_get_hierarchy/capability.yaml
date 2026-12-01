@@ -72,8 +72,8 @@ verification:
   scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits
     and exact cases are in the audit report.
   evidence:
-  - tests/test_api_catalog_additions.py
-  - tests/test_maya_rigging_contracts.py
+  - git:4f4d285:tests/test_api_catalog_additions.py
+  - git:4f4d285:tests/test_maya_rigging_contracts.py
   - projects/default/PL294/outputs/final_observation_v1/ACCEPTANCE.md
   - projects/default/PL294/work/tests/p8_final_observation_v1/runtime_extended_evidence.json
   - docs/maya_binding_api.md

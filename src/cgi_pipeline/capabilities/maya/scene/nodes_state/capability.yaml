@@ -30,8 +30,8 @@ help:
   scenario: Prepare controller or geometry editability without selection-dependent commands.
   safety: One undo transaction with readback verification.
 tests:
-  contract: tests/test_maya_scene_p2.py
+  contract: git:4f4d285:tests/test_maya_scene_p2.py
   smoke: Foreground visibility and lock edit on disposable transforms followed by undo.
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_maya_scene_p2.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_scene_p2.py]}
 handler: cgi_pipeline.capabilities.maya.scene_p2:manage_node_state

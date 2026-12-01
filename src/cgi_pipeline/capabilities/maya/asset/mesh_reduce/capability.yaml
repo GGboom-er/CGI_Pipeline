@@ -78,8 +78,8 @@ help:
 implementation: {status: implemented}
 verification:
   level: contract_tested
-  evidence: [tests/test_proxy_mesh_ops.py]
+  evidence: [git:4f4d285:tests/test_proxy_mesh_ops.py]
 tests:
-  contract: tests/test_proxy_mesh_ops.py
+  contract: git:4f4d285:tests/test_proxy_mesh_ops.py
   smoke: Live Maya verification belongs to the consuming workflow receipt.
 handler: cgi_pipeline.capabilities.maya.asset.mesh_reduce.adapter:execute

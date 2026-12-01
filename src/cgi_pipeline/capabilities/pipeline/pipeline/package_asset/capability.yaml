@@ -38,11 +38,11 @@ help:
   scenario: 原blender_to_maya_full_build开启pack_textures后，在save之后由完整工作流调用。
   safety: 仅当前任务工作区，输入只读，不覆盖已有ZIP，不执行DCC，不作额外资产质量判断。
 tests:
-  contract: tests/test_package_asset.py
+  contract: git:4f4d285:tests/test_package_asset.py
   smoke: 通过真实公开入口对既有Maya结果打包，核对回执。
 implementation:
   status: implemented
 verification:
   level: live_tested
-  evidence: [tests/test_package_asset.py, audit/api-f2dd55375c0d.json, audit/api-9114e1a4ef2f.json, audit/api-8c1c56248ad5.json]
+  evidence: [git:4f4d285:tests/test_package_asset.py, audit/api-f2dd55375c0d.json, audit/api-9114e1a4ef2f.json, audit/api-8c1c56248ad5.json]
 handler: cgi_pipeline.capabilities.pipeline.pipeline.package_asset.adapter:execute

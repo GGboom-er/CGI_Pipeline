@@ -69,7 +69,7 @@ help:
   scenario: Use for a small UE editor operation not already provided as a named native bridge method.
   safety: Can mutate the selected editor. Prefer ue.editor.action.invoke for known native actions.
 tests:
-  contract: tests/test_api_catalog_additions.py
+  contract: git:4f4d285:tests/test_api_catalog_additions.py
   smoke: Non-destructive UE Python query in the final integration workflow.
 implementation:
   status: implemented

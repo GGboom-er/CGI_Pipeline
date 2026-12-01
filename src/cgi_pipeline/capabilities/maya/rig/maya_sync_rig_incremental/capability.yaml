@@ -100,5 +100,5 @@ tests:
   contract: api.registry loads this manifest and api.runner validates its receipt.
   smoke: 代表性 workflow 统一验收。
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_framework_architecture.py, tests/test_sync_action_dispatch.py, tests/test_maya_rigging_contracts.py, tests/test_maya_normal_writers.py, tests/test_abc_normals.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_framework_architecture.py, git:4f4d285:tests/test_sync_action_dispatch.py, git:4f4d285:tests/test_maya_rigging_contracts.py, git:4f4d285:tests/test_maya_normal_writers.py, git:4f4d285:tests/test_abc_normals.py]}
 handler: cgi_pipeline.capabilities.maya.rig.maya_sync_rig_incremental.adapter:execute

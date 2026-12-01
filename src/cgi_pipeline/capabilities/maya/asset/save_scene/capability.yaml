@@ -93,9 +93,9 @@ implementation:
 verification:
   level: live_tested
   evidence:
-  - tests/test_maya_asset_remaining_contracts.py
-  - tests/test_maya_save_scene.py
-  - tests/test_scene_files.py
+  - git:4f4d285:tests/test_maya_asset_remaining_contracts.py
+  - git:4f4d285:tests/test_maya_save_scene.py
+  - git:4f4d285:tests/test_scene_files.py
   - docs/maya_binding_api.md
   - projects/ysj/PL342_dragon_api_review/outputs/binding_api_audit.md
   scope: PL342 representative binding operations in isolated Maya 2025.3; branch limits

@@ -33,8 +33,8 @@ help:
   scenario: Stabilize node references before multi-step operations.
   safety: Read-only, bounded, and rejects ambiguity.
 tests:
-  contract: tests/test_maya_scene_p2.py
+  contract: git:4f4d285:tests/test_maya_scene_p2.py
   smoke: Foreground long-path and UUID resolution.
 implementation: {status: implemented}
-verification: {level: live_tested, evidence: [tests/test_maya_scene_p2.py, projects/default/PL296/work/tests/product_registered_evidence_v4.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_maya_scene_p2.py, projects/default/PL296/work/tests/product_registered_evidence_v4.json]}
 handler: cgi_pipeline.capabilities.maya.scene_p2:resolve_nodes

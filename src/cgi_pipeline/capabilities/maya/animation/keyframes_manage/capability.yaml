@@ -39,7 +39,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_ANIMATION_OPERATION_FAILED: "Node, attribute, frame range, action, or native key write is invalid."}
 recovery: [Query the same long paths and attributes before retrying a write.]
 help: {summary: "Query, set, or delete bounded Maya keyframes without exposing separate MCP tools.", usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Reuse one animation contract for controller tests and pipeline edits., safety: Set and delete actions use one Maya undo chunk; delete without a range removes all matching keys.}
-tests: {contract: tests/test_maya_p1_apis.py, smoke: Foreground key query plus reversible set and delete.}
+tests: {contract: git:4f4d285:tests/test_maya_p1_apis.py, smoke: Foreground key query plus reversible set and delete.}
 implementation: {status: implemented}
-verification: {level: contract_tested, evidence: [tests/test_maya_p1_apis.py]}
+verification: {level: contract_tested, evidence: [git:4f4d285:tests/test_maya_p1_apis.py]}
 handler: cgi_pipeline.capabilities.maya.animation_core:manage_keyframes

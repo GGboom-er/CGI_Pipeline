@@ -33,9 +33,9 @@ help:
   usage: "Use api_help.scoped_calls for the tool, branch and required bindings."
   scenario: Preserve original work and temp files while establishing missing native workspace identity.
   safety: No DCC operation, service restart, broker consumption or caller-provided target path.
-tests: {contract: tests/test_workspace_adoption.py}
+tests: {contract: git:4f4d285:tests/test_workspace_adoption.py}
 handler: cgi_pipeline.capabilities.pipeline.workspace.adopt.handler:adopt
 implementation: {status: implemented}
 verification:
   level: contract_tested
-  evidence: [tests/test_workspace_adoption.py]
+  evidence: [git:4f4d285:tests/test_workspace_adoption.py]

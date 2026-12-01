@@ -26,7 +26,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_SCENE_OPERATION_FAILED: "Invalid measurement action, endpoint, node or Maya context."}
 recovery: [Use explicit long paths or literal three-number points and reduce max_items.]
 help: {summary: "Inspect bounded Maya distances and world-space bounding boxes.", usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: "Measure controller spacing and object extents without creating scene nodes.", safety: "Read-only; creates no distanceDimension or helper nodes."}
-tests: {contract: tests/test_maya_scene_p1_batch2.py, smoke: "Foreground Maya distance and bounding-box query."}
+tests: {contract: git:4f4d285:tests/test_maya_scene_p1_batch2.py, smoke: "Foreground Maya distance and bounding-box query."}
 implementation: {status: implemented, module: maya.scene_components_measurements:inspect_measurements}
-verification: {level: live_tested, evidence: [tests/test_maya_scene_p1_batch2.py, audit/2026-08-30/api-8613cc4c04b9.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_maya_scene_p1_batch2.py, audit/2026-08-30/api-8613cc4c04b9.json]}
 handler: cgi_pipeline.capabilities.maya.scene_components_measurements:inspect_measurements

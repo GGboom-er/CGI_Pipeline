@@ -24,7 +24,7 @@ statuses: [SUCCESS, ERROR]
 errors: {MAYA_SCENE_CORE_OPERATION_FAILED: Selection could not be queried.}
 recovery: [Retry in an active Maya session.]
 help: {summary: Read the bounded Maya selection., usage: "Use api_help.scoped_calls for the tool, branch and required bindings.", scenario: Resolve user-selected work scope., safety: Read-only and bounded.}
-tests: {contract: tests/test_maya_scene_core_apis.py, smoke: Foreground Maya selection query.}
+tests: {contract: git:4f4d285:tests/test_maya_scene_core_apis.py, smoke: Foreground Maya selection query.}
 implementation: {status: implemented}
-verification: {level: live_tested, evidence: [tests/test_maya_scene_core_apis.py, audit/2026-08-30/api-63878faecce0.json]}
+verification: {level: live_tested, evidence: [git:4f4d285:tests/test_maya_scene_core_apis.py, audit/2026-08-30/api-63878faecce0.json]}
 handler: cgi_pipeline.capabilities.maya.scene_core:get_selection
