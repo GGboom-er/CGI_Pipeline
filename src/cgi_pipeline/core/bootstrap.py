@@ -17,7 +17,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from cgi_pipeline.paths import PACKAGE_ROOT, REPOSITORY_ROOT
+from cgi_pipeline.paths import REPOSITORY_ROOT
 
 
 class _Cfg:
@@ -26,12 +26,6 @@ class _Cfg:
     def __init__(self):
         self._root = REPOSITORY_ROOT
         self.PROJECT_ROOT = str(self._root)
-
-        # 注入 cgi_pipeline/vendor 第三方依赖（trimesh/rtree 等）。
-        vendor_dir = str(PACKAGE_ROOT / 'vendor')
-        import sys
-        if os.path.isdir(vendor_dir) and vendor_dir not in sys.path:
-            sys.path.append(vendor_dir)
 
         # ── 加载 .env ──
         self._load_env()
