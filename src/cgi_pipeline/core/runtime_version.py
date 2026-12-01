@@ -5,10 +5,7 @@ import json
 import os
 from pathlib import Path
 
-import psutil
-
 from cgi_pipeline.paths import DEPLOYMENT_ROOT, PACKAGE_ROOT, REPOSITORY_ROOT
-from cgi_pipeline.core.runtime_pool import RuntimePoolError
 
 
 @lru_cache(maxsize=2048)
@@ -71,6 +68,8 @@ LOADED_EXECUTION_VERSION = installed_execution_version()
 def require_local(loaded, role):
     required = installed_version()
     if loaded != required:
+        from cgi_pipeline.core.runtime_pool import RuntimePoolError
+
         raise RuntimePoolError('RUNTIME_VERSION_MISMATCH',
             f'{role} loaded {loaded or "unknown"}, installed {required}. Reconnect or drain and restart {role}.')
     return required
@@ -81,6 +80,8 @@ def _record_path(pid):
 
 
 def publish_worker(sender, **kwargs):
+    import psutil
+
     proc = psutil.Process()
     path = _record_path(proc.pid)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -93,6 +94,8 @@ def publish_worker(sender, **kwargs):
 
 
 def worker_version(lease=None):
+    import psutil
+
     from cgi_pipeline.core import service_manager
     if lease:
         identity = lease.get('worker') or {}
@@ -127,6 +130,8 @@ def check_worker(required, lease=None, *, allow_execution_compatible=False):
         matched = (bool(observed["version"]) and execution_version == LOADED_EXECUTION_VERSION
                    and (matched or installed_execution_version() == LOADED_EXECUTION_VERSION))
     if not required or not matched:
+        from cgi_pipeline.core.runtime_pool import RuntimePoolError
+
         raise RuntimePoolError('WORKER_VERSION_MISMATCH',
             f'Worker PID {observed["pid"]} loaded {observed["version"] or "unknown"}, required {required}. '
             'Drain and restart the owning worker before submitting work.')
@@ -146,6 +151,8 @@ def compatible_clean_control_version(lease):
 def check_delivery(payload):
     required = payload.get('runtime_version')
     if required != LOADED_VERSION:
+        from cgi_pipeline.core.runtime_pool import RuntimePoolError
+
         raise RuntimePoolError('WORKER_VERSION_MISMATCH',
             f'Submission version {required or "unknown"}, worker loaded {LOADED_VERSION}. '
             'Reconnect the MCP frontend before submitting work.')

@@ -23,7 +23,7 @@ def verify(release):
     dependency = Path(manifest["dependency_root"]).resolve(strict=True)
     source = (release / "src").resolve(strict=True)
     data_root = Path(manifest["data_root"]).resolve(strict=True)
-    sys.path[:0] = [str(source), str(dependency)]
+    sys.path.insert(0, str(source))
 
     with TemporaryDirectory(prefix="cgi-mayapy-preflight-") as temporary:
         sandbox = Path(temporary).resolve()
@@ -41,6 +41,19 @@ def verify(release):
         )
         os.environ["CGI_DATA_ROOT"] = str(isolated_data)
 
+        # An already-open Maya binds the release before seeing service-only packages.
+        from cgi_pipeline.catalog import snapshot
+        from cgi_pipeline.core import runtime_version
+        from cgi_pipeline.hosts.maya.release_binding import bind_release
+
+        binding = bind_release(source, isolated_data, runtime_version.LOADED_VERSION, snapshot()[1])
+        if "psutil" in sys.modules:
+            raise RuntimeError("Maya foreground binding imported the CGI service's process dependency.")
+        foreground = import_module("cgi_pipeline.capabilities.maya.asset.maya_get_scene_info.maya_get_scene_info")
+        if not callable(foreground.execute):
+            raise RuntimeError("Maya foreground scene reader is unavailable.")
+
+        sys.path.insert(1, str(dependency))
         import beartype
         import filelock
         from cgi_pipeline.core.scene_files import is_managed_path
@@ -96,6 +109,8 @@ def verify(release):
         "imports": imports,
         "handlers": handler_paths,
         "registered_identity": True,
+        "foreground_binding": binding["implementation_version"],
+        "foreground_scene_reader": True,
         "invalid_metadata_rejected": True,
         "lock_acquired_exclusive_and_released": True,
         "maya_standalone_loaded": False,
