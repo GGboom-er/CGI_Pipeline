@@ -327,33 +327,3 @@ def write_delivery(build_path, before_views_path, after_views_path, validation_p
              'views':{'before':before,'after':after}}
     target.with_suffix('.json').write_text(json.dumps(model,ensure_ascii=False,indent=2),encoding='utf8')
     return str(target)
-
-
-def write_geometry_trial(data, before, after, comparison, output_path):
-    """Fill the same fixed viewer template for a bounded geometry experiment."""
-    from .safety import managed
-    esc = lambda value: html.escape(str(value))
-    image = lambda v: '<img alt="前臂羽毛" src="data:image/png;base64,'+base64.b64encode(managed(v['output_path'],suffix={'.png'}).read_bytes()).decode('ascii')+'">'
-    buttons = ''.join('<button data-mode-button="'+mode+'" aria-pressed="'+str(mode=='after').lower()+'">'+label+'</button>'
-                      for mode,label in [('before','优化前'),('after','优化后'),('split','并排比较')])
-    pair = '<div class="compare" data-mode="after"><div class="toolbar">'+buttons+'</div><div class="pair"><figure>'+image(before)+'<figcaption>优化前</figcaption></figure><figure>'+image(after)+'<figcaption>优化后</figcaption></figure></div></div>'
-    timing = ''.join('<tr>'+''.join('<td>'+esc(value)+'</td>' for value in (r['step'],r['input'],r['output'],f"{r['seconds']:.3f} 秒"))+'</tr>' for r in data['steps'])
-    group_rows = ''.join('<tr>'+''.join('<td>'+esc(value)+'</td>' for value in (str(i+1),len(g['shells']),g['faces'],call['after_faces'],f"{100*(1-call['after_faces']/g['faces']):.1f}%"))+'</tr>' for i,(g,call) in enumerate(zip(data['groups'],data['reduce_calls'])))
-    note = '<section class="visual-warning"><h2>试验结论与范围</h2>'+''.join('<p>'+esc(n)+'</p>' for n in data['visual_notes'])+'</section>'
-    reduced=100*(1-data['after_faces']/data['before_faces'])
-    values = {'TITLE':'pengMoWang · 前臂分组减面试验','TOTAL':f"{data['before_faces']:,} → {data['after_faces']:,} 面 <span>减少 {reduced:.1f}% · 两次 Reduce</span>",
-        'FILE_URI':esc(Path(data['output_path']).as_uri()),'FILE_PATH':esc(data['output_path']),
-        'SOURCE_NOTE':'来源：v008 中保留的 Master v003 原始前臂模型。原件保留；本文件为局部工艺试验，不是整角色新版交付。',
-        'VISUAL_NOTES':note,'TIMING':timing,'BUILD_SCOPE':'本次局部施工 '+f"{data['timings']['construction_total']:.3f}"+' 秒。下表步骤互不重叠；首次载入数值库另列，不把开发及对话时间计入工具执行。',
-        'RETRY_NOTE':'没有逐壳创建施工模型；167 个内部壳归为两个面集合。',
-        'TIMING_NOTE':esc(data['timing_note']),'SUMMARY':'<tr><td>前臂羽毛局部</td><td>1 个原始合并模型</td><td>'+f"{data['before_faces']:,}"+'</td><td>'+f"{data['after_faces']:,}"+'</td><td>'+f'{reduced:.1f}%'+'</td></tr>',
-        'PART_NOTE':'1280 × 768 原生 PNG；前后同相机、同显示条件，点击图片可查看原尺寸。',
-        'REGIONS':'<h2>两个施工组</h2><table><tr><th>处理组</th><th>内部壳</th><th>优化前面数</th><th>优化后面数</th><th>减少比例</th></tr>'+group_rows+'</table>',
-        'PARTS':'<section><h3>前臂羽毛</h3>'+pair+'</section>',
-        'WINGS_SECTION':'','THREE_SECTION':'',
-        'DISPLAY_NOTE':'默认灰材质、线框、默认灯光强度 1、双面照明和 Un-tone-mapped (sRGB)。本次只观察一个局部，不重复拍整角色三视图。'}
-    text = Path(__file__).with_name('geometry_trial.html').read_text(encoding='utf8')
-    for key,value in values.items(): text=text.replace('%%'+key+'%%',value)
-    if '%%' in text: raise ValueError('Unfilled trial report field')
-    target=managed(output_path,suffix={'.html'});target.write_text(text,encoding='utf8')
-    return str(target)
